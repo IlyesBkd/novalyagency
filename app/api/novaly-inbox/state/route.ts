@@ -1,23 +1,24 @@
-import { NextResponse } from 'next/server'
-
-const BACKEND = process.env.NOVALY_INBOX_BACKEND_URL
-const TOKEN = process.env.NOVALY_INBOX_BACKEND_TOKEN
-
-export async function GET() {
-  if (!BACKEND || !TOKEN) {
-    return NextResponse.json({ ok: false, message: 'Inbox non configuré' }, { status: 503 })
+import { NextRequest } from 'next/server'
+import { authorized, denied, failure, upstream } from '@/app/_inbox/http'
+export const dynamic = 'force-dynamic'
+export const runtime = 'nodejs'
+export async function GET(req: NextRequest) {
+  if (!authorized(req)) return denied()
+  const q = req.nextUrl.searchParams
+  for (const key of Array.from(q.keys())) {
+    if (!['view', 'pid', 'since'].includes(key) || q.getAll(key).length !== 1)
+      return failure(400, 'Requête incorrecte.')
   }
-  try {
-    const response = await fetch(`${BACKEND}/api/state`, {
-      headers: { Authorization: `Bearer ${TOKEN}` },
-      cache: 'no-store',
-    })
-    const body = await response.text()
-    return new NextResponse(body, {
-      status: response.status,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-    })
-  } catch {
-    return NextResponse.json({ ok: false, message: 'Passerelle Inbox indisponible' }, { status: 503 })
-  }
+  const view = q.get('view') ?? 'index',
+    pid = q.get('pid'),
+    since = q.get('since')
+  if (
+    !['index', 'thread', 'profile', 'book', 'texts'].includes(view) ||
+    (['thread', 'profile'].includes(view)
+      ? pid === null || !/^[1-9][0-9]{0,15}$/.test(pid)
+      : pid !== null) ||
+    (since !== null && (view !== 'index' || !/^[a-f0-9]{64}$/.test(since)))
+  )
+    return failure(400, 'Vue incorrecte.')
+  return upstream('state', q.size ? '?' + q.toString() : '')
 }

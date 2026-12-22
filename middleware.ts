@@ -11,9 +11,11 @@ export function middleware(request: NextRequest) {
     if (!expected || request.headers.get('authorization') !== expected) {
       return new NextResponse('Authentification requise', {
         status: 401,
-        headers: { 'WWW-Authenticate': 'Basic realm="Novaly Inbox", charset="UTF-8"' },
+        headers: { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow', 'WWW-Authenticate': 'Basic realm="Novaly Inbox", charset="UTF-8"' },
       })
     }
+    // The inbox supplies its own restrictive CSP. No public-site analytics policies here.
+    return NextResponse.next()
   }
   const response = NextResponse.next()
   
