@@ -27,6 +27,8 @@ export async function POST(req: NextRequest) {
         'seen',
         'note',
         'follow',
+        'meeting',
+        'interest',
         'archive',
         'mobile',
         'resume',

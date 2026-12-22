@@ -38,8 +38,7 @@ const icoBtn = (id, key, name, style = '') =>
   `<button class="icon ${style}" id="${id}" title="${e(name)}" aria-label="${e(name)}">${ic(key)}</button>`
 
 // Only data URLs from the authenticated thumbnail endpoint are allowed in the page.
-const image = (x) =>
-  typeof x === 'string' && /^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(x) ? x : ''
+const image = (x) => (typeof x === 'string' && /^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(x) ? x : '')
 function portrait(t) {
   const initials = (t.name || '•')
     .trim()
@@ -58,7 +57,6 @@ const dateFmt = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'num
 const digits = fmt({ year: 'numeric', month: '2-digit', day: '2-digit' })
 const secondFmt = fmt({ hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' })
 const clock = fmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-const dateShort = fmt({ day: 'numeric', month: 'short' })
 const valid = (v) => v && Number.isFinite(Date.parse(v))
 const day = (v) => (valid(v) ? dayFmt.format(new Date(v)) : '')
 const age = (v) =>
@@ -104,7 +102,39 @@ const trade = (t) =>
     nettoyage: 'Nettoyage',
   })[t.trade] || status(t.trade)
 const description = (t) => [trade(t), t.city].filter(Boolean).join(' · ')
-const tabs = { reply: 'À répondre', follow: 'À suivre', history: 'Historique' }
+const tabs = {
+  all: 'Toutes',
+  reply: 'À répondre',
+  interested: 'Prospects intéressés',
+  follow: 'À suivre',
+  archived: 'Archivées',
+}
+// One thread may still be of interest after its last question was answered.
+function inView(t, key) {
+  if (key === 'reply') return t.bucket === 'reply' && !t.archived
+  if (key === 'interested') return Boolean(t.interest) && !t.archived
+  if (key === 'follow') return (t.toFollow ?? t.bucket === 'follow') && !t.archived
+  if (key === 'archived') return Boolean(t.archived)
+  return key === 'all'
+}
+function viewAfter(t, action) {
+  if (['meeting', 'follow'].includes(action) && inView(t, 'follow')) return 'follow'
+  if (action === 'archive' && t.archived) return 'archived'
+  if (action === 'interest' && inView(t, 'interested')) return 'interested'
+  if (inView(t, filter)) return filter
+  return inView(t, 'reply') ? 'reply' : 'all'
+}
+function schedule(t, short = false) {
+  if (!t.follow || !valid(dateAtNoon(t.follow))) return t.crmMeeting ? 'Rendez-vous · CRM' : ''
+  const at = dateAtNoon(t.follow)
+  const time = t.meetingTime ? ' · ' + t.meetingTime : ''
+  if (short || t.meeting) {
+    const kind = t.meetingState === 'review' ? 'À vérifier · RDV · ' : t.meeting ? 'RDV · ' : ''
+    return kind + digits.format(new Date(at)) + time
+  }
+  return 'Suivi · ' + fullDate(at)
+}
+const signalLabel = (t) => (t.interest ? t.interest + (t.interestSource === 'ai' ? ' · IA' : '') : '')
 const dlg = $('#modal')
 const expired = 'Session expirée. Rouvre le lien privé.'
 let locked = false
@@ -143,7 +173,7 @@ const narrow = matchMedia('(max-width:739px)')
 let rows = [],
   selected = null,
   active = null,
-  filter = 'reply',
+  filter = 'all',
   unreadOnly = false,
   oldest = false
 let online = false,
@@ -180,7 +210,7 @@ function lockSession() {
   selected = active = edit = texts = book = null
   cursor = lookup = ''
   connected = online = loadingText = alertEnabled = unreadOnly = oldest = false
-  filter = 'reply'
+  filter = 'all'
   for (const input of $$('#q, #modal input, #modal textarea, #reponse textarea')) {
     input.value = input.defaultValue = ''
     input.disabled = true
@@ -270,17 +300,28 @@ function canSend(t) {
   )
 }
 function item(t, dir = false) {
-  const suffix = t.voice
-    ? 'Vocal'
-    : t.follow && valid(dateAtNoon(t.follow))
-      ? dateShort.format(new Date(dateAtNoon(t.follow)))
-      : ''
+  const suffix = t.voice ? 'Vocal' : ''
   const amount = t.unread && !dir
-  const delay =
-    !dir && t.bucket === 'reply' && age(t.at) > 0
-      ? `<span class="delai">${ic('clock')}En attente depuis ${age(t.at)} j</span>`
-      : ''
-  return `<button type="button" class="ligne ${amount ? 'nouveau' : ''}" data-id="${t.pid}" aria-current="${t.pid === selected && !dir}">${portrait(t)}<span class="mots"><span class="nom"><strong class="cut">${e(t.name)}</strong>${dir ? ic('next') : `<time datetime="${e(t.at || '')}" title="${e(when(t.at))}">${e(stamp(t.at, true))}</time>`}</span><span class="resume"><span class="cut">${dir ? e(description(t)) : e((t.out ? 'Vous : ' : '') + t.preview)}</span>${!dir && suffix ? `<span class="suividate ${!t.voice && age(dateAtNoon(t.follow)) >= 0 ? 'due' : ''}">${ic(t.voice ? 'wave' : 'cal')}${e(suffix)}</span>` : ''}${!dir && t.hot ? '<span class="heat" title="Prospect chaud">Chaud</span>' : ''}${amount ? `<span class="pastille" aria-label="${t.unread} non lu${t.unread > 1 ? 's' : ''}">${t.unread}</span>` : ''}</span>${delay}</span></button>`
+  let detail = ''
+  if (!dir) {
+    const days = age(t.at)
+    const pending = inView(t, 'reply')
+    const deadline = pending && days > 0 ? `En attente depuis ${days} j` : pending ? 'À répondre' : ''
+    const interest = signalLabel(t)
+    const plan = schedule(t, true)
+    const subline = [
+      t.uncertain ? `${ic('clock')}Envoi à vérifier` : '',
+      t.archived ? `<span class="mutedTag">${ic('archive')}${e(t.archiveReason || 'Archivée')}</span>` : '',
+      interest ? `<span class="heat opportunity">${e(interest)}</span>` : '',
+      plan
+        ? `<span class="${t.meetingState === 'review' ? 'waitTag' : 'planTag'}">${ic('cal')}${e(plan)}</span>`
+        : '',
+      t.meetingState === 'cancelled' ? `<span class="mutedTag">${ic('cal')}RDV annulé</span>` : '',
+      deadline ? `<span class="waitTag">${ic('clock')}${e(deadline)}</span>` : '',
+    ].filter(Boolean)
+    if (subline.length) detail = `<span class="delai">${subline.join('')}</span>`
+  }
+  return `<button type="button" class="ligne ${amount ? 'nouveau' : ''}" data-id="${t.pid}" aria-current="${t.pid === selected && !dir}">${portrait(t)}<span class="mots"><span class="nom"><strong class="cut">${e(t.name)}</strong>${dir ? ic('next') : `<time datetime="${e(t.at || '')}" title="${e(when(t.at))}">${e(stamp(t.at, true))}</time>`}</span><span class="resume"><span class="cut">${dir ? e(description(t)) : e((t.out ? 'Vous : ' : '') + t.preview)}</span>${!dir && suffix ? `<span class="suividate">${ic('wave')}${e(suffix)}</span>` : ''}${!dir && t.hot && !t.interest && !t.archived ? '<span class="heat" title="Prospect chaud">Chaud</span>' : ''}${amount ? `<span class="pastille" aria-label="${t.unread} non lu${t.unread > 1 ? 's' : ''}">${t.unread}</span>` : ''}</span>${detail}</span></button>`
 }
 function list() {
   if (locked) return []
@@ -293,13 +334,15 @@ function list() {
   $('#filtres').innerHTML = Object.entries(tabs)
     .map(
       ([key, title]) =>
-        `<button data-tab="${key}" aria-pressed="${key === filter}">${title}${key === 'history' && !term ? '' : `<span class="total">${matches.filter((t) => t.bucket === key).length}</span>`}</button>`,
+        `<button data-tab="${key}" aria-pressed="${key === filter}">${title}<span class="total">${matches.filter((t) => inView(t, key)).length}</span></button>`,
     )
     .join('')
-  const inTab = matches.filter((t) => t.bucket === filter)
+  const inTab = matches.filter((t) => inView(t, filter))
   let shown = (term ? matches : inTab).filter((t) => !unreadOnly || t.unread)
-  if (!term && filter === 'follow') shown.sort((a, b) => a.follow.localeCompare(b.follow))
-  else if (oldest) shown.reverse()
+  if (!term && filter === 'follow') {
+    const slot = (t) => `${t.follow || '9999-12-31'} ${t.meetingTime || '24:00'}`
+    shown.sort((a, b) => slot(a).localeCompare(slot(b)))
+  } else if (!term && filter === 'reply' && oldest) shown.reverse()
   const n = (!term ? inTab : matches).reduce((a, b) => a + b.unread, 0)
   const listEl = $('#lignes')
   const top = listEl.scrollTop
@@ -309,7 +352,7 @@ function list() {
   listEl.innerHTML =
     searchInfo +
     (shown.map((t) => item(t)).join('') ||
-      `<div class="vide"><strong>${term || unreadOnly ? 'Aucun résultat' : filter === 'reply' ? 'Tout est traité' : filter === 'follow' ? 'Aucun suivi prévu' : 'Aucune discussion ici'}</strong>${term || unreadOnly ? '<button class="textual" id="clearEmpty">Effacer les filtres</button>' : filter === 'follow' ? 'Choisis une date dans une fiche prospect.' : 'Les autres échanges restent dans l’historique.'}</div>`)
+      `<div class="vide"><strong>${term || unreadOnly ? 'Aucun résultat' : filter === 'reply' ? 'Tout est traité' : filter === 'follow' ? 'Aucun suivi prévu' : 'Aucune discussion ici'}</strong>${term || unreadOnly ? '<button class="textual" id="clearEmpty">Effacer les filtres</button>' : filter === 'follow' ? 'Choisis une date dans une fiche prospect.' : 'Retrouve tous les échanges dans « Toutes ».'}</div>`)
   listEl.scrollTop = top
   $('#nonlus').innerHTML =
     `${filter === 'reply' && !term && inTab.length > 1 ? `<button id="oldest" aria-pressed="${oldest}" title="Repérer les discussions en attente">${oldest ? 'Plus récents' : 'Plus anciens'}</button>` : ''}<button id="unread" title="Non lus dans cette Inbox, indépendamment du téléphone" aria-pressed="${unreadOnly}">${unreadOnly ? 'Tout afficher' : 'Non lus (' + n + ')'}</button>`
@@ -350,15 +393,15 @@ function header(t) {
     `<button class="identite" id="idfiche" aria-label="Fiche de ${e(t.name)}">${portrait(t)}<span class="mots"><strong class="nomchat cut">${e(t.name)}</strong><span class="metier cut">${e([description(t), t.contact.phone].filter(Boolean).join(' · '))}</span></span></button><button id="fiche" class="textual fichebtn">${ic('user')}Fiche prospect</button>` +
     icoBtn('options', 'more', 'Options de discussion')
   const days = age(t.at),
-    waiting = t.bucket === 'reply' && days > 0
-  const statusLine = t.follow
-    ? 'Suivi · ' + fullDate(dateAtNoon(t.follow))
-    : waiting
-      ? `En attente depuis ${days} j`
-      : t.reason
+    waiting = inView(t, 'reply') && days > 0
+  const statusLine =
+    schedule(t) ||
+    t.archiveReason ||
+    [signalLabel(t), waiting ? `En attente depuis ${days} j` : ''].filter(Boolean).join(' · ') ||
+    t.reason
   const panel = $('#priorite')
   panel.hidden = false
-  panel.innerHTML = `${t.hot ? '<span class="heat">Chaud</span>' : ''}<span class="cut ${waiting ? 'waiting' : ''}" title="${e(t.reason)}">${e(statusLine)}</span>${t.lastVisit ? `<button class="visited textual" id="visited" title="Visite non propriétaire, identité non confirmée">Maquette consultée</button>` : ''}${t.analysis?.summary ? `<button id="resume" class="textual">${ic('stars')}Résumé</button>` : jobs.has(t.pid) ? '<span class="pending">Analyse…</span>' : t.needsAnalysis && !blocked(t) ? `<button id="resume" class="textual">${ic('stars')}Analyser</button>` : ''}`
+  panel.innerHTML = `${t.hot && !t.interest && !t.archived ? '<span class="heat">Chaud</span>' : ''}<span class="cut ${waiting || t.meetingState === 'review' ? 'waiting' : ''}" title="${e(statusLine)}">${e(statusLine)}</span>${t.lastVisit ? `<button class="visited textual" id="visited" title="Visite non propriétaire, identité non confirmée">Maquette consultée</button>` : ''}${t.analysis?.summary ? `<button id="resume" class="textual">${ic('stars')}Résumé</button>` : jobs.has(t.pid) ? '<span class="pending">Analyse…</span>' : t.needsAnalysis && !blocked(t) ? `<button id="resume" class="textual">${ic('stars')}Analyser</button>` : ''}`
 }
 function demoTile(d, t) {
   const pic = image(d.image) || image(t.icon)
@@ -412,19 +455,17 @@ function composer(t) {
   if (blocked(t)) {
     const notice = pendingDrafts.has(t.pid)
       ? checkDraft
-      : (recorded.has(t.version) ? 'Envoi enregistré · fil à actualiser' : 'Envoi à vérifier · ne pas renvoyer') + ' ' + refreshButton
+      : (recorded.has(t.version)
+          ? 'Envoi enregistré · fil à actualiser'
+          : 'Envoi à vérifier · ne pas renvoyer') +
+        ' ' +
+        refreshButton
     $('#reponse').innerHTML = `<div class="composer"><div class="resultat">${notice}</div></div>`
     return
   }
   const busy = changing.has(t.pid)
   let body = ''
-  const txt = t.voice
-    ? 'Message vocal reçu'
-    : t.closed
-      ? t.reason
-      : t.follow
-        ? 'Suivi prévu le ' + fullDate(dateAtNoon(t.follow))
-        : t.reason
+  const txt = t.archiveReason || (t.voice ? 'Message vocal reçu' : schedule(t) || t.reason)
   if (canDraft(t) && t.draft) {
     body = `<div class="lib">${ic(t.origin === 'manual' ? 'pen' : 'stars')}${t.origin === 'manual' ? 'Ton brouillon' : 'Réponse proposée'}<span class="target cut" title="Destinataire WhatsApp">${e(t.contact.phone)}</span></div>
  <p class="brouillon" id="draft" dir="auto">${e(t.draft)}</p>
@@ -523,6 +564,8 @@ const messages = {
   mobile: 'Classée comme traitée sur mobile.',
   resume: 'Classement mis à jour.',
   follow: 'Suivi enregistré. Aucun envoi programmé.',
+  meeting: 'Rendez-vous enregistré dans l’Inbox. Aucune invitation envoyée.',
+  interest: 'Intérêt mis à jour dans l’Inbox.',
   note: 'Note privée enregistrée.',
   transcribe: 'Transcription disponible. Vérifie le texte.',
   draft: 'Réponse proposée.',
@@ -540,7 +583,11 @@ function pendingDraft(t, acceptVersion = false) {
 }
 function reconcileDraft(t, before) {
   if (!before || pendingDrafts.get(t.pid) !== before) return
-  if (t.lastIn !== before.lastIn || t.draft !== before.draft || (before.version && t.version !== before.version))
+  if (
+    t.lastIn !== before.lastIn ||
+    t.draft !== before.draft ||
+    (before.version && t.version !== before.version)
+  )
     pendingDrafts.delete(t.pid)
 }
 async function verifyDraft(t) {
@@ -569,18 +616,23 @@ async function act(t, action, extra = {}, owner = null) {
     if (ownsModal(owner)) problem('Version à vérifier. Actualise la discussion.', owner)
     return
   }
-  if (changing.has(t.pid)) return
+  if (changing.has(t.pid)) {
+    if (ownsModal(owner)) problem('Enregistrement en cours. Réessaie dans un instant.', owner)
+    return
+  }
   const draftAction = ['draft', 'rewrite', 'edit'].includes(action)
   if (draftAction && (t !== active || !canDraft(t))) return
   const sending = action === 'send'
   if (sending && (!canSend(t) || $('#draft')?.textContent !== t.draft)) return
   const editor = (action === 'edit' || action === 'rewrite') && edit?.t === t ? edit : null
   const buttons = ownsModal(owner) ? $$('#modal .dlgb button:enabled') : []
-  const field = ownsModal(owner) ? $('#modal #note, #modal #due') : null
+  const fields = ownsModal(owner) ? $$('#modal #note, #modal #due, #modal #meetingTime') : []
+  const kind = ownsModal(owner) ? $('#modal #kind') : null
   const report = (text) =>
     owner !== null || (editor && editor === edit) ? problem(text, owner) : toast(text, 7000)
   if (editor) editor.saving = true
-  if (field) field.readOnly = true
+  for (const field of fields) field.readOnly = true
+  if (kind) kind.disabled = true
   for (const b of buttons) b.disabled = true
   setBusy(t, true)
   if (sending) held.add(t.version)
@@ -600,7 +652,7 @@ async function act(t, action, extra = {}, owner = null) {
     if (ownsModal(owner)) dlg.close()
     if (editor && editor === edit) edit = null
     if (draftAction) pendingDraft(t, action === 'rewrite' || (action === 'edit' && extra.text === t.draft))
-    refreshed = await sync({ force: true, focus: t.pid })
+    refreshed = await sync({ force: true, focus: t.pid, action })
     if (locked) return
     if (!refreshed || (draftAction && pendingDrafts.has(t.pid))) {
       toast(
@@ -620,9 +672,10 @@ async function act(t, action, extra = {}, owner = null) {
     if (sending) {
       if (error.code === 'stale' || error.code === 'invalid') held.delete(t.version)
       const read = await sync({ force: true })
-      const outcome = error.code === 'stale'
-        ? 'Version remplacée. Rien n’a été envoyé par ce clic.'
-        : 'Envoi non confirmé. Vérifie le fil et ne renvoie pas.'
+      const outcome =
+        error.code === 'stale'
+          ? 'Version remplacée. Rien n’a été envoyé par ce clic.'
+          : 'Envoi non confirmé. Vérifie le fil et ne renvoie pas.'
       toast(outcome + (read ? '' : ' Fil non actualisé.'), 8500)
     } else if (draftAction && (!error.status || error.status >= 500 || error.status === 408)) {
       await verifyDraft(t)
@@ -643,7 +696,8 @@ async function act(t, action, extra = {}, owner = null) {
     setBusy(t, false)
     if (action === 'transcribe' && refreshed && active?.pid === t.pid) assist(active)
     if (!success && ownsModal(owner)) {
-      if (field) field.readOnly = false
+      for (const field of fields) field.readOnly = false
+      if (kind) kind.disabled = false
       for (const b of buttons) b.disabled = false
     }
   }
@@ -809,7 +863,7 @@ function alerts(before, after) {
     }
   }
 }
-async function sync({ force = false, focus = null, manual = false } = {}) {
+async function sync({ force = false, focus = null, action = null, manual = false } = {}) {
   if (locked) return false
   const n = ++loadSeq
   const initial = !cursor
@@ -831,7 +885,7 @@ async function sync({ force = false, focus = null, manual = false } = {}) {
         book = null
       }
       if (focus && focus === selected && byPid(focus) && !$('#q').value) {
-        filter = byPid(focus).bucket
+        filter = viewAfter(byPid(focus), action)
         unreadOnly = false
         oldest = false
       }
@@ -866,7 +920,11 @@ async function sync({ force = false, focus = null, manual = false } = {}) {
     if (manual) {
       if (pendingDrafts.has(selected)) toast('Résultat du brouillon non confirmé.')
       else if (active && blocked(active))
-        toast(recorded.has(active.version) ? 'Envoi enregistré. Fil à actualiser.' : 'Fil relu. Envoi toujours à vérifier.')
+        toast(
+          recorded.has(active.version)
+            ? 'Envoi enregistré. Fil à actualiser.'
+            : 'Fil relu. Envoi toujours à vérifier.',
+        )
       else toast('Discussions actualisées.')
     }
     return true
@@ -889,11 +947,22 @@ async function sync({ force = false, focus = null, manual = false } = {}) {
 
 const prop = (k, v) =>
   !v ? '' : `<div class="prop"><small>${e(k)}</small><strong dir="auto">${e(v)}</strong></div>`
+function evidence(t) {
+  if (!t.interest) return ''
+  const msg = t.interestEvent && t.messages?.find((x) => !x.out && x.id === t.interestEvent)
+  const tag = prop('Intérêt', signalLabel(t))
+  if (!msg) return tag
+  const attribution = msg.transcript ? 'Transcription à vérifier' : 'Message reçu'
+  const source = msg.source === 'crm' ? ' · CRM' : ''
+  return `${tag}<div id="interestEvidence">${prop(`${attribution} · ${stamp(msg.at)}${source}`, msg.transcript || msg.text)}</div>`
+}
 function summary(t) {
   if (!t?.analysis?.summary) return assist(t, true)
   modal(
     'Résumé de la discussion',
-    `<div class="lib">${ic('stars')}Analyse IA · à vérifier</div><p class="paragraph">${e(t.analysis.summary)}</p>${prop('Projet identifié', t.analysis.project)}${prop('Dernier échange', when(t.at))}<p class="nd">Résumé établi à partir des messages disponibles, pas de tout le téléphone.</p>`,
+    `<div class="lib">${ic('stars')}Analyse IA · à vérifier</div><p class="paragraph">${e(t.analysis.summary)}</p>
+    ${evidence(t)}${meetingNotice(t)}${prop('Projet identifié', t.analysis.project)}${prop('Dernier échange', when(t.at))}
+    <p class="nd">${t.analysis.examined ? `${e(t.analysis.examined)} message${t.analysis.examined > 1 ? 's' : ''} analysé${t.analysis.examined > 1 ? 's' : ''}. ` : ''}Ce résumé porte sur le fil disponible, pas sur les appels téléphoniques.</p>`,
   )
 }
 function showDemo(t, d) {
@@ -942,16 +1011,47 @@ function messageInfo(t, m) {
       }
     }
 }
+function meetingNotice(t) {
+  if (t.meetingState === 'cancelled') return prop('Suivi privé', 'Rendez-vous annulé · ancien créneau retiré')
+  if (t.meetingState !== 'review') return ''
+  return `<p class="nd waiting"><strong>À vérifier</strong> · Le rendez-vous n’est plus certain. Relis les derniers échanges avant de conserver ou de modifier la date.</p>`
+}
 function follow(t) {
-  if (blocked(t)) return
+  if (blocked(t)) return problem('Actualise la discussion avant de choisir une date.')
   const seq = modal(
-    'Date de suivi',
-    `<div class="contact">${portrait(t)}<span class="facts"><h3>${e(t.name)}</h3><p>${e(description(t))}</p></span></div><label for="due" class="datelabel">Prochain suivi</label><input id="due" type="date" required value="${e(t.follow || '')}"><p class="nd">La discussion rejoint « À suivre ». Aucune relance automatique.</p><button class="btn vert date" id="setdate">Enregistrer le suivi</button>${t.follow ? '<button class="textual full" id="unfollow">Retirer la date</button>' : ''}`,
+    'Suivi et rendez-vous',
+    `<div class="contact">${portrait(t)}<span class="facts"><h3>${e(t.name)}</h3><p>${e(description(t))}</p></span></div>
+    ${meetingNotice(t)}
+    <label for="kind" class="datelabel">À prévoir</label><select id="kind"><option value="follow">Prochaine action</option><option value="meeting" ${t.meeting ? 'selected' : ''}>Rendez-vous</option></select>
+    <label for="due" class="datelabel">Date</label><input id="due" type="date" required value="${e(t.follow || '')}">
+    <div id="whenMeeting"><label for="meetingTime" class="datelabel">Heure de Paris</label><input id="meetingTime" type="time" step="60" value="${e(t.meetingTime || '')}"></div>
+    <p class="nd" id="datePreview" aria-live="polite"></p>
+    <p class="nd">Visible dans « À suivre ». Ni invitation, ni ajout à un agenda, ni relance automatique.</p>
+    <button class="btn vert date" id="setdate">Enregistrer</button>${t.follow ? '<button class="textual full" id="unfollow">Retirer la date</button>' : ''}`,
   )
+  const kind = $('#kind'),
+    date = $('#due'),
+    time = $('#meetingTime')
+  const refresh = () => {
+    const meeting = kind.value === 'meeting'
+    $('#whenMeeting').hidden = !meeting
+    time.required = meeting
+    if (ownsModal(seq)) $('#modalError').hidden = true
+    const at = dateAtNoon(date.value)
+    $('#datePreview').textContent =
+      date.value && valid(at)
+        ? fullDate(at) + (meeting && time.value ? ' à ' + time.value + ' · Paris' : '')
+        : ''
+    $('#setdate').textContent = meeting ? 'Enregistrer le rendez-vous' : 'Enregistrer le suivi'
+  }
+  date.oninput = time.oninput = kind.onchange = refresh
+  refresh()
   $('#setdate').onclick = () => {
-    const d = $('#due')
-    if (!d.value || !d.checkValidity()) return problem('Choisis une date valide.')
-    act(t, 'follow', { date: d.value }, seq)
+    if (!date.value || !date.checkValidity()) return problem('Choisis une date valide.', seq)
+    if (kind.value === 'meeting') {
+      if (!time.value || !time.checkValidity()) return problem('Indique une heure de rendez-vous.', seq)
+      act(t, 'meeting', { date: date.value, time: time.value }, seq)
+    } else act(t, 'follow', { date: date.value }, seq)
   }
   if ($('#unfollow')) $('#unfollow').onclick = () => act(t, 'resume', {}, seq)
 }
@@ -964,12 +1064,14 @@ function profile(t, fromDir = false) {
     'Fiche prospect',
     `${fromDir ? `<button class="textual retourDir" id="dirback">${ic('back')}Tous les prospects</button>` : ''}
  <div class="contact">${portrait(t)}<span class="facts"><h3>${e(t.name)}</h3><p>${e(description(t))}</p></span></div>
- <div class="lib">${e(has ? t.reason : 'Pas de conversation WhatsApp disponible')}</div>
+  <div class="lib">${e(has ? t.archiveReason || t.reason : 'Pas de conversation WhatsApp disponible')}</div>
+  ${t.interest ? prop('Intérêt', signalLabel(t)) : ''}
  ${prop('Téléphone', c.phone)}${prop('E-mail', c.email)}${prop('Adresse', c.address)}${prop('Site actuel', c.website)}
  ${prop('Projet', project)}${prop('Statut commercial', status(c.status) || 'Non renseigné')}
  ${t.at ? prop('Dernier échange', when(t.at)) : ''}${t.analysis?.summary ? `<button id="readSummary" class="textual">${ic('stars')}Résumé de la discussion</button>` : ''}
  ${has ? t.demos.map((d, i) => `<div class="prop"><small>Maquette envoyée · ${e(stamp(d.at))}</small><button data-preview="${i}" class="textual">${ic('next')}Voir l’aperçu${d.visits ? ' · ' + d.visits + ' visite' + (d.visits > 1 ? 's' : '') : ''}</button></div>`).join('') : ''}
- ${t.follow ? prop('Date de suivi', fullDate(dateAtNoon(t.follow))) : ''}
+  ${meetingNotice(t)}
+  ${t.toFollow || t.follow ? prop(t.meetingState === 'review' ? 'Créneau à vérifier' : 'Prochain suivi', schedule(t)) : ''}
  ${t.canFollow && !readOnly ? `<button id="datesuivi" class="textual full">${ic('cal')}${t.follow ? 'Modifier la date de suivi' : 'Mettre à suivre'}</button>` : ''}
  ${has ? `<div class="notezone"><label for="note">Note privée</label><textarea id="note" ${readOnly ? 'readonly' : ''} maxlength="8000" autocomplete="off" placeholder="Contexte à retenir pour la suite…">${e(t.note || '')}</textarea><p class="nd">Visible uniquement dans l’Inbox. Jamais envoyée au prospect ni au modèle IA.</p><button id="enregistrernote" class="btn" ${readOnly ? 'disabled' : ''}>Enregistrer la note</button></div>` : ''}
  ${fromDir && has ? `<button id="ouvrirdiscussion" class="btn vert full">${ic('msg')}Ouvrir la discussion</button>` : ''}`,
@@ -984,7 +1086,8 @@ function profile(t, fromDir = false) {
   on('datesuivi', () => follow(t))
   on('enregistrernote', () => act(t, 'note', { tag: t.noteTag, note: $('#note').value }, seq))
   on('ouvrirdiscussion', () => {
-    filter = t.bucket
+    filter = 'all'
+    oldest = false
     $('#q').value = ''
     unreadOnly = false
     openChat(t.pid)
@@ -1060,13 +1163,22 @@ function options(t) {
     id !== 'contact' && blocked(t) ? '' : `<button id="${id}">${ic(key)}${e(l)}</button>`
   const seq = modal(
     t.name,
-    `<div class="optlist">${line('contact', 'user', 'Fiche prospect')}${t.canFollow ? line('plan', 'cal', t.follow ? 'Modifier le suivi' : 'Mettre à suivre') : ''}${t.follow || t.closed ? line('resumeThread', 'reset', 'Reprendre la discussion') : ''}${!t.closed && !t.out && !t.uncertain ? line('answered', 'phone', 'Déjà répondu sur mobile') : ''}${!t.closed && !t.uncertain ? line('archive', 'archive', 'Classer sans suite') : ''}</div><p class="nd">Le classement est privé. Aucun changement de statut commercial ni envoi.</p>`,
+    `<div class="optlist">${line('contact', 'user', 'Fiche prospect')}
+    ${t.canInterest ? line('interestToggle', 'stars', t.interest ? 'Retirer des intéressés' : 'Marquer comme intéressé') : ''}
+    ${t.canInterest && t.interestSource === 'manual' ? line('interestAuto', 'reset', 'Rétablir la détection de l’intérêt') : ''}
+    ${t.canFollow ? line('plan', 'cal', t.follow ? 'Modifier le suivi' : 'Suivi ou rendez-vous') : ''}
+    ${t.follow || t.closed ? line('resumeThread', 'reset', t.follow ? 'Retirer la date' : 'Reprendre la discussion') : ''}
+    ${!t.closed && !t.out && !t.archived && !t.uncertain ? line('answered', 'phone', 'Déjà répondu sur mobile') : ''}
+    ${!t.archived && !t.uncertain ? line('archive', 'archive', 'Classer sans suite') : ''}</div>
+    <p class="nd">Ce classement est privé. Il ne modifie pas le statut commercial et n’envoie aucun message.</p>`,
   )
   for (const b of $$('#modal .optlist button'))
     b.onclick = () =>
       ({
         contact: () => profile(t),
         plan: () => follow(t),
+        interestToggle: () => act(t, 'interest', { mode: t.interest ? 'no' : 'yes' }, seq),
+        interestAuto: () => act(t, 'interest', { mode: 'auto' }, seq),
         resumeThread: () => act(t, 'resume', {}, seq),
         answered: () => act(t, 'mobile', {}, seq),
         archive: () => act(t, 'archive', {}, seq),
@@ -1120,7 +1232,10 @@ $('#lignes').onclick = (event) => {
   if (!b) return
   if (b.dataset.id) {
     const id = Number(b.dataset.id)
-    if ($('#q').value) filter = byPid(id).bucket
+    if ($('#q').value) {
+      filter = 'all'
+      oldest = false
+    }
     openChat(id)
   } else if (b.id === 'retry') sync({ force: true })
   else if (b.id === 'clearlist' || b.id === 'clearEmpty') {

@@ -2302,3 +2302,131 @@ input[type='date'] {
     font-size: 11.5px;
   }
 }
+/* Two compact rows on phones and in the desktop side panel. */
+#filtres {
+  display: grid;
+  grid-template-columns: 0.94fr 1.17fr 1fr;
+  grid-template-areas: 'all reply follow' 'interested interested archived';
+  gap: 6px;
+  margin: 12px 0;
+}
+#filtres [data-tab='all'] {
+  grid-area: all;
+}
+#filtres [data-tab='reply'] {
+  grid-area: reply;
+}
+#filtres [data-tab='interested'] {
+  grid-area: interested;
+}
+#filtres [data-tab='follow'] {
+  grid-area: follow;
+}
+#filtres [data-tab='archived'] {
+  grid-area: archived;
+}
+#filtres button {
+  min-height: 35px;
+  border-radius: 20px;
+  border: 0;
+  background: #f1f4f2;
+  color: #435c50;
+  padding: 3px 5px;
+  font-size: 12.5px;
+  line-height: 1.22;
+  gap: 6px;
+  transition: background-color 0.15s;
+}
+#filtres button:hover {
+  background: #e5f1eb;
+}
+#filtres button[aria-pressed='true'] {
+  background: #cef0e0;
+  color: #07533e;
+  font-weight: 640;
+}
+#filtres .total {
+  padding: 0;
+  min-width: 0;
+  color: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  background: none;
+  font-weight: 620;
+}
+.delai {
+  flex-wrap: wrap;
+  gap: 4px 9px;
+}
+.delai > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 17px;
+}
+.delai .opportunity {
+  font-size: 11px;
+  color: #845021;
+  background: #fff0dc;
+  font-weight: 610;
+}
+.opportunity.heat:before {
+  margin: 0 1px 0 0;
+  background: #bc6917;
+}
+.mutedTag {
+  color: var(--muted);
+}
+.planTag {
+  font-weight: 590;
+  color: var(--green);
+}
+.waitTag {
+  color: #834c1b;
+}
+#kind,
+#meetingTime {
+  font: inherit;
+  color: var(--ink);
+  font-size: 16px;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  margin: 8px 0 6px;
+  padding: 0 10px;
+  border: 1px solid #cfd9d3;
+  border-radius: 10px;
+  background: #fff;
+}
+#kind:focus-visible,
+#meetingTime:focus-visible {
+  outline: 2px solid var(--green);
+}
+#kind + .datelabel,
+#whenMeeting {
+  margin-top: 14px;
+}
+@media (max-width: 364px), (min-width: 740px) and (max-width: 1100px) {
+  #filtres {
+    gap: 5px;
+  }
+  #filtres button {
+    font-size: 12px;
+    gap: 4px;
+    padding: 3px;
+  }
+  #filtres .total {
+    font-size: 11px;
+  }
+}
+@media (max-height: 530px) {
+  #filtres {
+    margin: 5px 0;
+    gap: 4px;
+  }
+  #filtres button {
+    min-height: 30px;
+  }
+}
