@@ -14,7 +14,12 @@
       @font-face{font-family:Inter;src:url(data:font/woff2;base64,%FONT%) format('woff2');font-weight:100 900;font-style:normal;font-display:swap}%STYLE%
     </style>
   </head>
-  <body data-inbox="discussions-v2" data-views="commercial-v3" data-compose="direct-v1">
+  <body
+    data-inbox="discussions-v2"
+    data-views="commercial-v3"
+    data-compose="direct-v1"
+    data-assist="proposals-v1"
+  >
     <header id="bande">
       <div class="logo">
         <svg width="24" height="24" viewBox="0 0 26 24" fill="currentColor" aria-hidden="true">
@@ -69,6 +74,7 @@
     </main>
     <template id="champ-direct">
       <div class="composer" id="direct">
+        <div id="source-ia" role="status" hidden>Proposition IA · À relire</div>
         <div class="lib" id="dest-direct" hidden>
           <span class="cut" id="nom-direct"></span>
           <bdi id="numero-direct" dir="ltr"></bdi>

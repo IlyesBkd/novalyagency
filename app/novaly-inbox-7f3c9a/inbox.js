@@ -188,6 +188,7 @@ let requestSeq = 0,
   held = new Set(),
   recorded = new Set(),
   jobs = new Set(),
+  suggesting = new Set(),
   autoTried = new Set()
 let edit = null,
   alertEnabled = false
@@ -206,7 +207,7 @@ function lockSession() {
   clearInterval(refreshTimer)
   clearTimeout(toastTimer)
   for (const ctl of requests) ctl.abort()
-  for (const cache of [requests, changing, held, recorded, jobs, autoTried, pendingDrafts, typed])
+  for (const cache of [requests, changing, held, recorded, jobs, suggesting, autoTried, pendingDrafts, typed])
     cache.clear()
   rows = []
   selected = active = edit = texts = book = null
@@ -324,6 +325,9 @@ function item(t, dir = false) {
         ? `<span class="${t.meetingState === 'review' ? 'waitTag' : 'planTag'}">${ic('cal')}${e(plan)}</span>`
         : '',
       t.meetingState === 'cancelled' ? `<span class="mutedTag">${ic('cal')}RDV annulé</span>` : '',
+      t.hasDraft || t.canSuggest
+        ? `<span class="aide-ia" title="${t.hasDraft ? 'Réponse prête à modifier avec l’IA' : 'Proposition IA sur demande'}">${ic('stars')}IA</span>`
+        : '',
       deadline ? `<span class="waitTag">${ic('clock')}${e(deadline)}</span>` : '',
     ].filter(Boolean)
     if (subline.length) detail = `<span class="delai">${subline.join('')}</span>`
@@ -491,12 +495,103 @@ function canSendDirect(t) {
       !directError(field.value),
   )
 }
+function offerNext(t) {
+  return t.canSuggest && t.canDirect && !t.canReply && !t.draft && t.out && !t.archived && !blocked(t)
+}
+function emptyEditor(t, field) {
+  return Boolean(
+    field &&
+      field === $('#message-direct') &&
+      !field.value &&
+      !field.composing &&
+      !edit &&
+      !dlg.open &&
+      !typed.has(t.pid) &&
+      !changing.has(t.pid) &&
+      !jobs.has(t.pid) &&
+      !locked &&
+      active?.pid === t.pid &&
+      selected === t.pid &&
+      offerNext(active) &&
+      active.version === t.version &&
+      active.analysisKey === t.analysisKey &&
+      byPid(t.pid)?.version === t.version &&
+      byPid(t.pid)?.canSuggest &&
+      byPid(t.pid)?.change === t.change &&
+      active.directKey === t.directKey &&
+      $('#direct').dataset.turn === t.directKey &&
+      $('#nom-direct').textContent === `À ${t.name}` &&
+      $('#numero-direct').textContent === t.contact.phone,
+  )
+}
+async function suggestNext(t) {
+  const field = $('#message-direct')
+  if (!emptyEditor(t, field) || suggesting.has(t.pid)) return
+  // Once the user has started writing, even clearing the field won't revive this request.
+  let edited = false
+  const invalidate = () => {
+    edited = true
+  }
+  field.addEventListener('input', invalidate, { once: true })
+  field.addEventListener('compositionstart', invalidate, { once: true })
+  suggesting.add(t.pid)
+  directControls()
+  try {
+    const result = await post(t, 'suggest', { turn: t.directKey })
+    if (edited || !emptyEditor(t, field)) return
+    if (
+      result?.pid !== t.pid ||
+      result.action !== 'suggest' ||
+      result.version !== t.version ||
+      result.turn !== t.directKey ||
+      typeof result.text !== 'string' ||
+      !result.text.trim() ||
+      directError(result.text)
+    )
+      throw new Error('Invalid suggestion')
+    if (
+      typeof result.analysisKey !== 'string' ||
+      !result.analysisKey ||
+      result.analysisKey !== t.analysisKey
+    ) {
+      toast('Impossible de vérifier le contexte de la discussion. Proposition écartée.')
+      await sync({ force: true })
+      return
+    }
+    field.value = result.text.trim()
+    typed.set(t.pid, { turn: t.directKey, text: field.value, ai: true, context: t.analysisKey })
+    directControls()
+    fitDirect()
+    field.scrollTop = 0
+  } catch (err) {
+    if (edited || !emptyEditor(t, field)) return
+    if (err.code === 'stale') {
+      toast('La discussion a changé. Proposition écartée.')
+      await sync({ force: true })
+    } else toast('Pas de proposition IA disponible. Tu peux écrire ton message.')
+  } finally {
+    field.removeEventListener('input', invalidate)
+    field.removeEventListener('compositionstart', invalidate)
+    suggesting.delete(t.pid)
+    directControls()
+  }
+}
 function directControls() {
   const field = $('#message-direct')
   if (!field || !active) return
   const writing = field.value !== ''
   $('#proposition').hidden = writing
   $('#dest-direct').hidden = !writing
+  const generated = writing && typed.get(active.pid)?.ai
+  $('#source-ia').hidden = !generated
+  field.setAttribute('aria-describedby', generated ? 'source-ia erreur-direct' : 'erreur-direct')
+  const suggest = $('#suggerer')
+  if (suggest) {
+    const busy = suggesting.has(active.pid)
+    suggest.disabled = busy || !emptyEditor(active, field)
+    suggest.setAttribute('aria-busy', String(busy))
+    suggest.querySelector('span').textContent = busy ? 'Rédaction…' : 'Proposition IA'
+  }
   const warning = $('#erreur-direct'),
     error = directError(field.value)
   field.setAttribute('aria-invalid', String(Boolean(error)))
@@ -517,8 +612,12 @@ function fitDirect() {
 }
 function directComposer(t) {
   const prior = typed.get(t.pid)
-  if (prior && prior.turn !== t.directKey) {
+  if (
+    prior &&
+    (prior.turn !== t.directKey || (prior.ai && (prior.context !== t.analysisKey || !offerNext(t))))
+  ) {
     typed.delete(t.pid)
+    $('#direct')?.remove()
     toast('Discussion modifiée. Le texte en cours a été retiré sans envoi.', 6500)
   }
   if ($('#direct')?.dataset.turn !== t.directKey || !t.canDirect) $('#direct')?.remove()
@@ -584,17 +683,20 @@ function composer(t) {
   let body = ''
   const txt = t.archiveReason || (t.voice ? 'Message vocal reçu' : schedule(t) || t.reason)
   if (canDraft(t) && t.draft) {
-    body = `<div class="lib">${ic(t.origin === 'manual' ? 'pen' : 'stars')}${t.origin === 'manual' ? 'Ton brouillon' : 'Réponse proposée'}<span class="target cut" title="Destinataire WhatsApp">${e(t.contact.phone)}</span></div>
+    body = `<div class="lib">${ic(t.origin === 'manual' ? 'pen' : 'stars')}${t.origin === 'manual' ? 'Ton brouillon' : t.origin === 'ia' ? 'Proposition IA' : 'Réponse proposée'}<span class="target cut" title="Destinataire WhatsApp">${e(t.contact.phone)}</span></div>
  <p class="brouillon" id="draft" dir="auto">${e(t.draft)}</p>
- <div class="actions"><button class="btn" id="modifier" ${busy ? 'disabled' : ''}>${ic('pen')}Modifier</button><button class="btn vert" id="envoyer" title="Envoyer uniquement ce texte à ${e(t.name)} sur WhatsApp" ${!canSend(t) ? 'disabled' : ''}>${busy ? 'En cours…' : 'Envoyer'}${ic('send')}</button></div>
+ <div class="actions"><button class="btn" id="modifier" ${busy ? 'disabled' : ''}>${ic('stars')}Modifier avec l’IA</button><button class="btn vert" id="envoyer" title="Envoyer uniquement ce texte à ${e(t.name)} sur WhatsApp" ${!canSend(t) ? 'disabled' : ''}>${busy ? 'En cours…' : 'Envoyer'}${ic('send')}</button></div>
  ${!online || !connected ? '<p class="error">Connexion non confirmée. Actualise avant tout envoi.</p>' : ''}`
   } else {
-    body = `<div class="resultat"><strong>${ic(t.voice ? 'wave' : t.follow ? 'cal' : 'msg')}${e(txt)}</strong>
+    const offer = offerNext(t)
+      ? `<button type="button" class="btn" id="suggerer" title="Rédiger la suite dans le champ, sans envoyer" disabled>${ic('stars')}<span>Proposition IA</span></button>`
+      : ''
+    body = `<div class="resultat">${offer}<strong>${ic(t.voice ? 'wave' : t.follow ? 'cal' : 'msg')}${e(txt)}</strong>
  ${
    t.voice
      ? '<button id="vocal" class="btn vert">Transcrire</button>'
      : canDraft(t) && !t.draft
-       ? `<button id="generer" class="btn vert" ${busy ? 'disabled' : ''}>${ic('stars')}${busy ? 'Rédaction…' : 'Proposer une réponse'}</button>`
+       ? `<button id="generer" class="btn vert" ${busy ? 'disabled' : ''}>${ic('stars')}${busy ? 'Rédaction…' : 'Proposer avec l’IA'}</button>`
        : t.closed || t.follow
          ? '<button id="reprendre" class="textual">Reprendre</button>'
          : t.canFollow
@@ -841,7 +943,7 @@ async function act(t, action, extra = {}, owner = null) {
 }
 async function assist(t, forced = false) {
   if (blocked(t) || edit || t !== active || t.pid !== selected) return
-  if (jobs.has(t.pid) || changing.has(t.pid)) return
+  if (jobs.has(t.pid) || changing.has(t.pid) || (t.canSuggest && suggesting.has(t.pid))) return
   const k = t.pid + ':' + t.analysisKey
   if (!forced && autoTried.has(k)) return
   autoTried.add(k)
@@ -852,6 +954,7 @@ async function assist(t, forced = false) {
   }
   if (!t?.needsAnalysis) return
   jobs.add(t.pid)
+  directControls()
   header(t)
   try {
     await post(t, 'analyze')
@@ -861,7 +964,10 @@ async function assist(t, forced = false) {
     if (forced) toast(err.message)
   } finally {
     jobs.delete(t.pid)
-    if (active?.pid === t.pid) header(active)
+    if (active?.pid === t.pid) {
+      header(active)
+      directControls()
+    }
   }
 }
 async function seen(t) {
@@ -1414,6 +1520,9 @@ $('#chat').onclick = (event) => {
     reprendre: () => act(t, 'resume'),
     vocal: () => messageInfo(t, t.messages.at(-1)),
     generer: () => act(t, 'draft'),
+    suggerer: () => {
+      if (event.isTrusted && event.detail <= 1) suggestNext(t)
+    },
     verifier: () => sync({ force: true, manual: true }),
   }
   if (Object.hasOwn(actions, b.id)) actions[b.id]()

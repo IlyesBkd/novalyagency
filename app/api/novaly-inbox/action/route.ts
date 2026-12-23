@@ -37,11 +37,17 @@ export async function POST(req: NextRequest) {
         'transcribe',
         'rewrite',
         'draft',
+        'suggest',
         'send',
         'direct',
       ].includes(p.action)
     )
       return failure(400, 'Action invalide.')
+    if (
+      p.action === 'suggest' &&
+      (typeof p.turn !== 'string' || !/^[a-f0-9]{64}$/.test(p.turn) || Object.keys(p).length !== 4)
+    )
+      return failure(400, 'Proposition invalide.')
     if (
       p.action === 'direct' &&
       (typeof p.text !== 'string' ||
