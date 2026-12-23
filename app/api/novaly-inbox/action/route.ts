@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
         'rewrite',
         'draft',
         'suggest',
+        'refine',
         'send',
         'direct',
       ].includes(p.action)
@@ -48,6 +49,21 @@ export async function POST(req: NextRequest) {
       (typeof p.turn !== 'string' || !/^[a-f0-9]{64}$/.test(p.turn) || Object.keys(p).length !== 4)
     )
       return failure(400, 'Proposition invalide.')
+    if (
+      p.action === 'refine' &&
+      (Object.keys(p).length !== 7 ||
+        typeof p.turn !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(p.turn) ||
+        typeof p.analysisKey !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(p.analysisKey) ||
+        typeof p.proposal !== 'string' ||
+        !p.proposal.trim() ||
+        [...p.proposal].length > 4096 ||
+        typeof p.instruction !== 'string' ||
+        !p.instruction.trim() ||
+        [...p.instruction].length > 1600)
+    )
+      return failure(400, 'Révision invalide.')
     if (
       p.action === 'direct' &&
       (typeof p.text !== 'string' ||

@@ -524,6 +524,21 @@ function emptyEditor(t, field) {
       $('#numero-direct').textContent === t.contact.phone,
   )
 }
+function checkedProposal(result, t, action) {
+  if (
+    result?.pid !== t.pid ||
+    result.action !== action ||
+    result.version !== t.version ||
+    result.turn !== t.directKey ||
+    typeof result.text !== 'string' ||
+    !result.text.trim() ||
+    directError(result.text)
+  )
+    throw new Error('Invalid suggestion')
+  if (!result.analysisKey || result.analysisKey !== t.analysisKey)
+    throw Object.assign(new Error('Invalid context'), { code: 'stale' })
+  return { turn: t.directKey, text: result.text.trim(), ai: true, context: t.analysisKey }
+}
 async function suggestNext(t) {
   const field = $('#message-direct')
   if (!emptyEditor(t, field) || suggesting.has(t.pid)) return
@@ -539,27 +554,9 @@ async function suggestNext(t) {
   try {
     const result = await post(t, 'suggest', { turn: t.directKey })
     if (edited || !emptyEditor(t, field)) return
-    if (
-      result?.pid !== t.pid ||
-      result.action !== 'suggest' ||
-      result.version !== t.version ||
-      result.turn !== t.directKey ||
-      typeof result.text !== 'string' ||
-      !result.text.trim() ||
-      directError(result.text)
-    )
-      throw new Error('Invalid suggestion')
-    if (
-      typeof result.analysisKey !== 'string' ||
-      !result.analysisKey ||
-      result.analysisKey !== t.analysisKey
-    ) {
-      toast('Impossible de vérifier le contexte de la discussion. Proposition écartée.')
-      await sync({ force: true })
-      return
-    }
-    field.value = result.text.trim()
-    typed.set(t.pid, { turn: t.directKey, text: field.value, ai: true, context: t.analysisKey })
+    const updated = checkedProposal(result, t, 'suggest')
+    field.value = updated.text
+    typed.set(t.pid, updated)
     directControls()
     fitDirect()
     field.scrollTop = 0
@@ -582,8 +579,11 @@ function directControls() {
   const writing = field.value !== ''
   $('#proposition').hidden = writing
   $('#dest-direct').hidden = !writing
-  const generated = writing && typed.get(active.pid)?.ai
-  $('#source-ia').hidden = !generated
+  const prior = typed.get(active.pid)
+  const generated = writing && currentProposal(active, prior) && field.value === prior.text
+  $('#revision-ia').hidden = !generated
+  $('#modifier-suite').disabled =
+    !generated || field.composing || changing.has(active.pid) || suggesting.has(active.pid)
   field.setAttribute('aria-describedby', generated ? 'source-ia erreur-direct' : 'erreur-direct')
   const suggest = $('#suggerer')
   if (suggest) {
@@ -633,6 +633,7 @@ function directComposer(t) {
     $('#nom-direct').textContent = `À ${t.name}`
     $('#numero-direct').textContent = t.contact.phone
     button.innerHTML = ic('send')
+    $('#modifier-suite').insertAdjacentHTML('afterbegin', ic('stars'))
     button.title = `Envoyer mon message à ${t.name} · ${t.contact.phone}`
     button.setAttribute('aria-label', button.title)
     field.value = typed.get(t.pid)?.text || ''
@@ -726,15 +727,117 @@ function setBusy(t, on) {
     if (edit) editingValid()
   }
 }
+// A continuation lives only in this tab. Only an intact AI result can enter a refinement.
+function currentProposal(t, proposal) {
+  return Boolean(
+    t &&
+      proposal?.ai &&
+      typed.get(t.pid) === proposal &&
+      offerNext(t) &&
+      t.directKey === proposal.turn &&
+      t.analysisKey === proposal.context,
+  )
+}
+function reviseNext(t) {
+  const proposal = typed.get(t.pid),
+    field = $('#message-direct')
+  if (
+    !currentProposal(t, proposal) ||
+    !field ||
+    field.composing ||
+    field.value !== proposal.text ||
+    t !== active ||
+    t.pid !== selected ||
+    suggesting.has(t.pid) ||
+    changing.has(t.pid) ||
+    t.version !== byPid(t.pid)?.version ||
+    $('#direct').dataset.turn !== t.directKey ||
+    $('#nom-direct').textContent !== `À ${t.name}` ||
+    $('#numero-direct').textContent !== t.contact.phone
+  )
+    return
+  changeText(t, false, proposal)
+}
+async function refine(editor, field, instruction) {
+  const { t, proposal } = editor
+  const ownsEditor = () =>
+    !locked &&
+    !dlg.open &&
+    edit === editor &&
+    active &&
+    active.pid === t.pid &&
+    selected === t.pid &&
+    active.version === t.version &&
+    byPid(t.pid)?.version === t.version &&
+    byPid(t.pid)?.canSuggest &&
+    byPid(t.pid)?.change === active.change &&
+    currentProposal(active, proposal) &&
+    $('#consigne') === field &&
+    field.value === value &&
+    !field.composing &&
+    (!narrow.matches || $('#app').classList.contains('open'))
+  const value = field.value
+  if (!ownsEditor() || suggesting.has(t.pid) || changing.has(t.pid)) return
+  editor.saving = true
+  suggesting.add(t.pid)
+  editingValid()
+  let nextFocus
+  try {
+    const result = await post(t, 'refine', {
+      turn: proposal.turn,
+      analysisKey: proposal.context,
+      proposal: proposal.text,
+      instruction,
+    })
+    if (!ownsEditor()) return
+    const updated = checkedProposal(result, t, 'refine')
+    if (updated.text === proposal.text) throw new Error('Unchanged')
+    typed.set(t.pid, updated)
+    edit = null
+    composer(active)
+    $('#message-direct').scrollTop = 0
+    nextFocus = $('#modifier-suite')
+  } catch (err) {
+    if (!ownsEditor()) return
+    if (err.code === 'stale') {
+      toast('Le contexte a changé. Proposition écartée.')
+      await sync({ force: true })
+    } else problem('Pas de nouvelle version. Ta proposition et ta consigne sont conservées.', null)
+  } finally {
+    suggesting.delete(t.pid)
+    editor.saving = false
+    if (edit === editor) editingValid()
+    directControls()
+    nextFocus?.focus({ preventScroll: true })
+  }
+}
 function editingValid() {
   if (!edit) return
-  const field = $('#consigne'),
-    waiting = blocked(edit.t),
-    busy = changing.has(edit.t.pid)
-  field.readOnly = waiting || Boolean(edit.saving)
+  const { t, manual, proposal, saving } = edit,
+    field = $('#consigne'),
+    waiting = blocked(t),
+    busy = changing.has(t.pid) || saving,
+    allowed = proposal ? currentProposal(t, proposal) : canDraft(t)
+  field.readOnly = waiting || Boolean(saving)
   $('#annuler').disabled = busy
   for (const b of $$('#mode, #reponse [data-prompt]')) b.disabled = waiting || busy
-  $('#rewrite').disabled = !field.value.trim() || !canDraft(active) || busy || edit.t !== active
+  const submit = $('#rewrite')
+  submit.disabled =
+    (manual && !field.value.trim()) ||
+    field.composing ||
+    !allowed ||
+    busy ||
+    t !== active ||
+    t.version !== byPid(t.pid)?.version ||
+    (proposal && suggesting.has(t.pid))
+  submit.setAttribute('aria-busy', String(Boolean(saving)))
+  submit.querySelector('span').textContent = manual
+    ? saving
+      ? 'Enregistrement…'
+      : 'Enregistrer'
+    : saving
+      ? 'Rédaction…'
+      : 'Régénérer'
   const error = $('#editerror')
   if (waiting) {
     error.innerHTML = checkDraft
@@ -744,37 +847,68 @@ function editingValid() {
     error.hidden = true
   }
 }
-function changeText(t, manual = false) {
-  if (!canDraft(t) || changing.has(t.pid) || typed.has(t.pid)) return
+function changeText(t, manual = false, proposal = null, inputs = { guide: '', message: t.draft }) {
+  if (changing.has(t.pid) || (proposal ? !currentProposal(t, proposal) : !canDraft(t) || typed.has(t.pid)))
+    return
   const bottom = $('#reponse')
-  edit = { t, manual }
-  bottom.innerHTML = `<div class="composer reform"><div class="lib"><label for="consigne">${ic(manual ? 'pen' : 'stars')}${manual ? 'Écrire ma version' : 'Modifier avec l’IA'}</label><button class="textual" id="mode">${manual ? 'Avec l’IA' : 'Éditer le texte'}</button></div>
- ${manual ? '' : `<p class="brouillon">${e(t.draft)}</p>`}
- <textarea id="consigne" maxlength="${manual ? 4096 : 1600}" autocorrect="off" rows="${manual ? 5 : 2}" placeholder="${manual ? 'Ton texte…' : 'Ex. : Plus court, tutoie-le'}">${manual ? e(t.draft) : ''}</textarea>
+  const editor = { t, manual, proposal, saving: false }
+  edit = editor
+  bottom.innerHTML = `<div class="composer reform"><div class="lib"><label for="consigne">${ic(manual ? 'pen' : 'stars')}${manual ? 'Écrire ma version' : 'Contexte ou consigne'}</label><button class="textual" id="mode">${manual ? 'Avec l’IA' : 'Éditer le texte'}</button></div>
+ ${manual ? '' : `<p class="brouillon" dir="auto">${e(proposal?.text || t.draft)}</p>`}
+ <textarea id="consigne" maxlength="${manual ? 4096 : 1600}" autocomplete="off" autocorrect="off" rows="${manual ? 5 : 2}" placeholder="${manual ? 'Ton texte…' : 'Ex. : On s’est déjà parlé. Mets ses réalisations en avant.'}"></textarea>
  ${manual ? '' : `<div class="choix">${['Plus court', 'Tutoie-le', 'Plus chaleureux'].map((x) => `<button data-prompt="${x}">${x}</button>`).join('')}</div>`}
- <p id="editerror" class="error" role="alert" hidden></p><div class="actions"><button class="btn" id="annuler">Annuler</button><button class="btn vert" id="rewrite" disabled>${ic(manual ? 'check' : 'stars')}${manual ? 'Enregistrer' : 'Reformuler'}</button></div></div>`
+ <p id="editerror" class="error" role="alert" hidden></p><div class="actions"><button class="btn vert" id="rewrite" disabled>${ic(manual ? 'check' : 'stars')}<span></span></button><button class="btn" id="annuler">Annuler</button></div></div>`
   const field = $('#consigne')
-  field.oninput = editingValid
-  field.focus()
+  field.value = manual ? inputs.message : inputs.guide
+  field.oninput = () => {
+    if (!blocked(editor.t)) $('#editerror').hidden = true
+    editingValid()
+  }
+  field.addEventListener('compositionstart', () => {
+    field.composing = true
+    editingValid()
+  })
+  field.addEventListener('compositionend', () => {
+    field.composing = false
+    editingValid()
+  })
+  bottom.scrollTop = 0
+  field.focus({ preventScroll: true })
   field.setSelectionRange(field.value.length, field.value.length)
   editingValid()
-  $('#mode').onclick = () => changeText(edit.t, !manual)
-  for (const btn of $$('#reponse [data-prompt]'))
-    btn.onclick = () => {
-      field.value = [field.value.trim(), btn.dataset.prompt].filter(Boolean).join(', ')
-      editingValid()
-      field.focus()
-    }
-  $('#annuler').onclick = () => {
+  const closeEditor = (selector) => {
+    if (edit !== editor || editor.saving) return
     edit = null
     composer(active)
-    $('#modifier')?.focus()
+    $(selector)?.focus({ preventScroll: true })
   }
-  $('#rewrite').onclick = () => {
+  $('#mode').onclick = () => {
+    if (proposal) closeEditor('#message-direct')
+    else {
+      inputs[manual ? 'message' : 'guide'] = field.value
+      changeText(editor.t, !manual, null, inputs)
+    }
+  }
+  for (const btn of $$('#reponse [data-prompt]'))
+    btn.onclick = () => {
+      const next = [field.value.trim(), btn.dataset.prompt].filter(Boolean).join(', ')
+      if (next.length > field.maxLength) return problem('Raccourcis la consigne pour ajouter ce choix.', null)
+      field.value = next
+      editingValid()
+      field.focus({ preventScroll: true })
+    }
+  $('#annuler').onclick = () => closeEditor(proposal ? '#modifier-suite' : '#modifier')
+  $('#rewrite').onclick = (event) => {
+    if (edit !== editor || editor.saving || field.composing || dlg.open || event.detail > 1) return
     const value = field.value.trim()
-    if (!value) return
-    $('#rewrite').textContent = manual ? 'Enregistrement…' : 'Réécriture…'
-    act(edit.t, manual ? 'edit' : 'rewrite', manual ? { text: value } : { instruction: value })
+    if (manual) {
+      if (value) act(editor.t, 'edit', { text: value })
+      return
+    }
+    const instruction = value || 'Propose une autre formulation naturelle, sans changer les faits.'
+    $('#editerror').hidden = true
+    if (proposal) refine(editor, field, instruction)
+    else act(editor.t, 'rewrite', { instruction, analysisKey: editor.t.analysisKey })
   }
 }
 const messages = {
@@ -901,8 +1035,6 @@ async function act(t, action, extra = {}, owner = null) {
     toast(messages[action] || 'Enregistré.')
   } catch (error) {
     if (locked) return
-    if (editor && editor === edit && $('#rewrite'))
-      $('#rewrite').textContent = edit.manual ? 'Enregistrer' : 'Reformuler'
     if (sending) {
       if (error.code === 'stale' || error.code === 'invalid') {
         held.delete(t.version)
@@ -916,6 +1048,8 @@ async function act(t, action, extra = {}, owner = null) {
             ? 'Message refusé. Vérifie le texte.'
             : 'Envoi non confirmé. Vérifie le fil et ne renvoie pas.'
       toast(outcome + (read ? '' : ' Fil non actualisé.'), 8500)
+    } else if (action === 'rewrite' && error.status === 422 && error.code === 'no_revision') {
+      report('Pas de nouvelle version. Précise ta consigne.')
     } else if (draftAction && (!error.status || error.status >= 500 || error.status === 408)) {
       await verifyDraft(t)
     } else if (error.code === 'stale') {
@@ -1007,7 +1141,10 @@ async function openChat(pid, explicit = true, keep = false) {
     if (n !== requestSeq || pid !== selected) return false
     reconcileDraft(t, checking)
     if (edit) {
-      if (!t.canReply || t.uncertain || edit.t.lastIn !== t.lastIn || edit.t.draft !== t.draft) {
+      const obsolete = edit.proposal
+        ? !currentProposal(t, edit.proposal)
+        : !t.canReply || edit.t.lastIn !== t.lastIn || edit.t.draft !== t.draft
+      if (obsolete || t.uncertain || edit.t.analysisKey !== t.analysisKey) {
         edit = null
         if (!checking) toast('Le brouillon précédent n’est plus actif.')
       } else edit.t = t
@@ -1505,6 +1642,7 @@ $('#chat').onclick = (event) => {
     idfiche: () => profile(t),
     fiche: () => profile(t),
     modifier: () => changeText(t),
+    'modifier-suite': () => reviseNext(t),
     envoyer: () => act(t, 'send', { text: t.draft }),
     'envoyer-direct': () => {
       if (!event.isTrusted || event.detail > 1 || !canSendDirect(t)) return
@@ -1554,9 +1692,32 @@ window.addEventListener('offline', () => {
   connexion()
 })
 window.addEventListener('online', refreshVisible)
-window.addEventListener('resize', () => {
+// On iOS the keyboard can move and shorten the visual viewport without resizing the page.
+let viewportFrame = 0
+function fitViewport() {
+  viewportFrame = 0
+  const viewport = window.visualViewport
+  if (viewport && Math.abs(viewport.scale - 1) > 0.01) return // leave pinch zoom alone
+  const height = Math.round(viewport?.height || window.innerHeight)
+  if (height <= 0) return
+  const body = document.body
+  body.style.setProperty('--usable-height', `${height}px`)
+  body.style.setProperty('--visible-top', `${Math.max(0, Math.round(viewport?.offsetTop || 0))}px`)
+  body.classList.toggle('overlay-keyboard', height < window.innerHeight - 2)
+  body.classList.toggle('compact', height <= 540)
+  body.classList.toggle('shallow', height <= 385)
+  body.classList.toggle('tiny', height < 350)
+  body.classList.toggle('landscape-keyboard', height <= 270)
   fitDirect()
   if (active && atBottom) scroller.scrollTop = scroller.scrollHeight
-})
+}
+function scheduleViewport() {
+  if (!viewportFrame) viewportFrame = requestAnimationFrame(fitViewport)
+}
+window.addEventListener('resize', scheduleViewport)
+window.visualViewport?.addEventListener('resize', scheduleViewport)
+window.visualViewport?.addEventListener('scroll', scheduleViewport)
+window.addEventListener('pageshow', scheduleViewport)
+fitViewport()
 const refreshTimer = window.setInterval(refreshVisible, 25000)
 sync()

@@ -2576,8 +2576,8 @@ input[type='date'] {
   color: #a2381b;
   font-size: 13px;
 }
-body:has(#direct) #info {
-  top: max(12px, env(safe-area-inset-top));
+body:has(#direct, .reform) #info {
+  top: calc(var(--visible-top, 0px) + max(8px, env(safe-area-inset-top)));
   bottom: auto;
 }
 @media (max-width: 739px), (max-height: 640px) {
@@ -2633,5 +2633,212 @@ body:has(#direct) #info {
   #reponse:has(#direct) #proposition .brouillon {
     max-height: clamp(20px, 48dvh - 93px, 60px);
     margin: 2px 0 0;
+  }
+}
+
+/* The conversation and both editors share the space actually left above the keyboard. */
+body {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  padding-top: env(safe-area-inset-top);
+}
+body.overlay-keyboard {
+  position: fixed;
+  inset: var(--visible-top) 0 auto;
+  height: var(--usable-height);
+}
+.overlay-keyboard #modal {
+  inset-block: var(--visible-top) calc(100% - var(--visible-top) - var(--usable-height));
+  max-height: calc(var(--usable-height) - 12px);
+}
+.overlay-keyboard #modal.drawer {
+  max-height: var(--usable-height);
+}
+#revision-ia {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+#modifier-suite {
+  color: #085840;
+  background: var(--mint);
+  box-shadow: none;
+  border: 1px solid #b9e5d2;
+  min-height: 42px;
+  padding-inline: 12px;
+  font-size: 13px;
+  gap: 6px;
+}
+#modifier-suite:hover {
+  background: #ceefdf;
+}
+#mode,
+#effacer-direct {
+  min-height: 40px;
+}
+#chat #reponse:has(.reform) {
+  max-height: min(64dvh, 520px);
+  padding-block: 8px max(12px, env(safe-area-inset-bottom));
+}
+.reform #consigne {
+  font-size: 16px;
+  line-height: 22px;
+  padding: 10px 12px;
+  height: 68px;
+  margin: 6px 0;
+  overscroll-behavior: contain;
+}
+.reform .brouillon {
+  display: block;
+  max-height: clamp(42px, 11dvh, 108px);
+  margin: 3px 0 10px;
+  border-left: 3px solid #b9e5d2;
+  padding-left: 10px;
+}
+.reform .choix {
+  display: flex;
+  margin: 2px 0 9px;
+  gap: 6px;
+}
+.reform .choix button {
+  min-height: 40px;
+  padding-inline: 11px;
+  border: 1px solid #dce9e4;
+  border-radius: 21px;
+  background: #f3f8f6;
+}
+.reform .choix button:is(:hover, :active) {
+  background: var(--mint);
+  text-decoration: none;
+}
+@media (max-width: 400px) {
+  .reform .choix button {
+    padding-inline: 5px;
+    flex: auto;
+  }
+}
+.reform .actions {
+  margin-top: 4px;
+}
+#rewrite[aria-busy='true'] {
+  cursor: progress;
+}
+@media (pointer: coarse), (max-width: 1024px) {
+  #q,
+  #modal :is(textarea, input, select) {
+    font-size: 16px;
+  }
+  #liste .bas {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  #filtres button {
+    min-height: 40px;
+  }
+}
+@media (max-width: 370px) {
+  #source-ia span {
+    display: none;
+  }
+  #modifier-suite {
+    padding-inline: 9px;
+    font-size: 12.5px;
+  }
+  #mode {
+    font-size: 12px;
+  }
+}
+.compact #chat #reponse:has(.reform),
+.compact #chat #reponse:has(#direct) {
+  max-height: calc(var(--usable-height) - 140px);
+  padding-block: 5px max(6px, env(safe-area-inset-bottom));
+}
+.compact .reform .brouillon {
+  max-height: 40px;
+  margin: 0 0 4px;
+  line-height: 20px;
+}
+.tiny .reform:has(#editerror:not([hidden])) #consigne {
+  height: 50px;
+  padding-block: 2px;
+}
+.compact #editerror {
+  font-size: 12px;
+  line-height: 16px;
+  margin: 2px 0;
+}
+.compact .reform .choix,
+.compact .reform:has(#editerror:not([hidden])) .brouillon,
+.tiny .reform .brouillon,
+.compact .bas {
+  display: none;
+}
+.compact .reform #consigne {
+  height: 62px;
+  padding-block: 8px;
+  margin: 2px 0 7px;
+}
+.compact .reform #consigne[rows='5'] {
+  min-height: 68px;
+}
+.compact #message-direct {
+  max-height: clamp(46px, calc(var(--usable-height) * 0.21), 110px);
+}
+.compact #proposition .btn {
+  min-height: 40px;
+}
+.compact .outils {
+  padding-top: 3px;
+}
+.compact #filtres {
+  gap: 4px;
+  margin: 5px 0;
+}
+.compact #filtres button {
+  min-height: 33px;
+}
+.shallow #chat #reponse:has(.reform),
+.shallow #chat #reponse:has(#direct) {
+  max-height: calc(var(--usable-height) - 100px);
+}
+.shallow #chat:has(#consigne, #message-direct:focus) #priorite,
+.shallow #liste:has(#q:focus) .titre {
+  display: none;
+}
+.shallow #entete {
+  padding-block: 1px;
+}
+.shallow #chat #entete {
+  min-height: 48px;
+}
+.shallow #message-direct {
+  max-height: 60px;
+}
+.landscape-keyboard #bande,
+.landscape-keyboard #priorite,
+.landscape-keyboard #liste:has(#q:focus) #filtres {
+  display: none;
+}
+.landscape-keyboard #chat #reponse:has(.reform),
+.landscape-keyboard #chat #reponse:has(#direct) {
+  max-height: calc(var(--usable-height) - 50px);
+}
+@media (min-width: 530px) {
+  .landscape-keyboard .reform {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+  }
+  .landscape-keyboard .reform .actions {
+    grid-area: 1 / 2 / 3 / 3;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    margin: 0;
+  }
+  .landscape-keyboard .reform #consigne {
+    margin: 0;
+    height: 50px;
+    padding-block: 3px;
   }
 }
