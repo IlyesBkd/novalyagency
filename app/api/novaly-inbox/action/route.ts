@@ -38,9 +38,20 @@ export async function POST(req: NextRequest) {
         'rewrite',
         'draft',
         'send',
+        'direct',
       ].includes(p.action)
     )
       return failure(400, 'Action invalide.')
+    if (
+      p.action === 'direct' &&
+      (typeof p.text !== 'string' ||
+        !p.text.trim() ||
+        p.text.length > 8192 ||
+        typeof p.turn !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(p.turn) ||
+        Object.keys(p).length !== 5)
+    )
+      return failure(400, 'Message ou destinataire invalide.')
     return upstream('action', '', JSON.stringify(p))
   } catch {
     return failure(400, 'Action mal formée.')

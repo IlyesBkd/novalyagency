@@ -2,7 +2,10 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+    />
     <meta name="robots" content="noindex,nofollow" />
     <meta name="referrer" content="no-referrer" />
     <title>Novaly · Discussions</title>
@@ -11,7 +14,7 @@
       @font-face{font-family:Inter;src:url(data:font/woff2;base64,%FONT%) format('woff2');font-weight:100 900;font-style:normal;font-display:swap}%STYLE%
     </style>
   </head>
-  <body data-inbox="discussions-v2" data-views="commercial-v3">
+  <body data-inbox="discussions-v2" data-views="commercial-v3" data-compose="direct-v1">
     <header id="bande">
       <div class="logo">
         <svg width="24" height="24" viewBox="0 0 26 24" fill="currentColor" aria-hidden="true">
@@ -64,6 +67,30 @@
         <footer id="reponse"></footer>
       </section>
     </main>
+    <template id="champ-direct">
+      <div class="composer" id="direct">
+        <div class="lib" id="dest-direct" hidden>
+          <span class="cut" id="nom-direct"></span>
+          <bdi id="numero-direct" dir="ltr"></bdi>
+          <button type="button" class="textual" id="effacer-direct">Effacer</button>
+        </div>
+        <div class="ligne-directe">
+          <textarea
+            id="message-direct"
+            rows="1"
+            dir="auto"
+            placeholder="Écrire un message…"
+            aria-label="Écrire un message"
+            aria-describedby="erreur-direct"
+            autocomplete="off"
+            autocapitalize="sentences"
+            enterkeyhint="enter"
+          ></textarea>
+          <button type="button" id="envoyer-direct" disabled aria-label="Envoyer mon message"></button>
+        </div>
+        <p id="erreur-direct" role="status" hidden></p>
+      </div>
+    </template>
     <dialog aria-labelledby="dlgtitle" id="modal"></dialog>
     <div id="info" role="status" aria-live="polite" hidden></div>
     <script nonce="%NONCE%">

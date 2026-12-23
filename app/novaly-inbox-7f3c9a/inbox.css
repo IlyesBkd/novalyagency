@@ -2430,3 +2430,149 @@ input[type='date'] {
     min-height: 30px;
   }
 }
+
+/* Free message: the proposal and its controls yield to the user's own text. */
+#chat #reponse:has(#direct) {
+  padding-block: 12px max(12px, env(safe-area-inset-bottom));
+}
+#proposition:not([hidden]) + #direct {
+  margin-top: 12px;
+}
+#reponse:has(#direct) .brouillon {
+  max-height: clamp(42px, 48dvh - 182px, 16dvh);
+}
+.ligne-directe {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+#message-direct {
+  flex: 1;
+  min-height: 46px;
+  max-height: clamp(46px, 21dvh, 160px);
+  margin: 0;
+  padding: 11px 17px;
+  border: 1px solid #dce6df;
+  border-radius: 23px;
+  background: #f3f6f4;
+  font: inherit;
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: -0.12px;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#message-direct:focus {
+  background: white;
+  border-color: #399475;
+  box-shadow: 0 0 0 2px #11765020;
+}
+#message-direct[aria-invalid='true'] {
+  border-color: #a84027;
+}
+#envoyer-direct {
+  transition: none;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  background: var(--green);
+  color: white;
+  border-radius: 50%;
+}
+#envoyer-direct:enabled:hover {
+  background: #075540;
+}
+#envoyer-direct:focus-visible {
+  outline-color: #a7f0d3;
+}
+#envoyer-direct:disabled {
+  color: #728b80;
+  background: #edf3ef;
+  opacity: 1;
+}
+#envoyer-direct .ic {
+  width: 21px;
+  height: 21px;
+  margin-left: 2px;
+}
+#dest-direct {
+  min-height: 32px;
+  margin-bottom: 6px;
+}
+#numero-direct {
+  font-weight: 500;
+  flex: none;
+  color: #536860;
+}
+#effacer-direct {
+  flex: none;
+  margin-left: auto;
+  min-height: 32px;
+  padding: 0 4px;
+  font-size: 12px;
+}
+#erreur-direct {
+  margin: 6px 0 0 12px;
+  color: #a2381b;
+  font-size: 13px;
+}
+body:has(#direct) #info {
+  top: max(12px, env(safe-area-inset-top));
+  bottom: auto;
+}
+@media (max-width: 739px), (max-height: 640px) {
+  #chat #reponse:has(#direct) {
+    padding-block: 8px max(9px, env(safe-area-inset-bottom));
+  }
+  #proposition:not([hidden]) + #direct {
+    margin-top: 9px;
+  }
+  #dest-direct {
+    margin-bottom: 3px;
+  }
+  .ligne-directe {
+    gap: 8px;
+  }
+}
+@media (max-height: 530px) {
+  #chat #reponse:has(#direct) {
+    max-height: 48dvh;
+    padding-block: 5px max(6px, env(safe-area-inset-bottom));
+  }
+  #proposition:not([hidden]) + #direct {
+    margin-top: 6px;
+  }
+  #reponse:has(#direct) .brouillon {
+    max-height: clamp(20px, 48dvh - 145px, 60px);
+    margin: 2px 0 4px;
+    line-height: 20px;
+    font-size: 14px;
+  }
+  #proposition .btn {
+    min-height: 36px;
+    padding-inline: 9px;
+  }
+}
+@media (max-height: 530px) and (min-width: 530px) {
+  #reponse:has(#direct) #proposition:has(#draft) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+  }
+  #proposition .actions {
+    grid-area: 1 / 2 / 3 / 3;
+    gap: 6px;
+  }
+  #proposition .actions .btn {
+    font-size: 12.5px;
+    flex: none;
+  }
+  #proposition .actions svg {
+    display: none;
+  }
+  #reponse:has(#direct) #proposition .brouillon {
+    max-height: clamp(20px, 48dvh - 93px, 60px);
+    margin: 2px 0 0;
+  }
+}

@@ -193,7 +193,8 @@ let edit = null,
   alertEnabled = false
 const requests = new Set(),
   notifications = new Set(),
-  pendingDrafts = new Map()
+  pendingDrafts = new Map(),
+  typed = new Map()
 const byPid = (id) => rows.find((t) => t.pid === Number(id))
 const endpoint = '/api/novaly-inbox/'
 function lockSession() {
@@ -205,7 +206,8 @@ function lockSession() {
   clearInterval(refreshTimer)
   clearTimeout(toastTimer)
   for (const ctl of requests) ctl.abort()
-  for (const cache of [requests, changing, held, recorded, jobs, autoTried, pendingDrafts]) cache.clear()
+  for (const cache of [requests, changing, held, recorded, jobs, autoTried, pendingDrafts, typed])
+    cache.clear()
   rows = []
   selected = active = edit = texts = book = null
   cursor = lookup = ''
@@ -281,9 +283,12 @@ function connexion() {
   n.innerHTML = `${ic('lock')}<span class="lamp"></span>${!connected ? 'Hors ligne' : online ? '<span class="longue">WhatsApp connecté</span><span class="petite">Connecté</span>' : 'À vérifier'}`
   const b = $('#envoyer')
   if (b && active) b.disabled = !canSend(active)
+  directControls()
 }
 function blocked(t) {
-  return locked || !t || t.uncertain || held.has(t.version) || pendingDrafts.has(t.pid)
+  return (
+    locked || !t || t.uncertain || held.has(t.version) || held.has(t.directKey) || pendingDrafts.has(t.pid)
+  )
 }
 function canDraft(t) {
   return !blocked(t) && t.canReply
@@ -294,6 +299,8 @@ function canSend(t) {
     online &&
     canDraft(t) &&
     Boolean(t.draft) &&
+    !typed.has(t.pid) &&
+    !$('#message-direct')?.value &&
     !changing.has(t.pid) &&
     t.version === byPid(t.pid)?.version &&
     t === active
@@ -439,7 +446,7 @@ function fil(t, keep = false) {
         (same
           ? ''
           : `${i ? '</div>' : ''}<div class="sectionjour"><div class="jour"><time datetime="${e(day(m.at))}">${e(dayLabel(m.at))}</time></div>`) +
-        `<button type="button" class="bulle ${m.out ? 'moi' : ''} ${link ? 'liee' : ''}" data-msg="${i}" title="${e(when(m.at))}" aria-label="${e(sender + ' · ' + when(m.at) + ' · ' + (m.transcript || m.text))}">${d ? demoTile(d, t) : ''}${voice}<span class="contenu" dir="auto">${e((m.transcript || m.text).replace(/ ([!?;:])/g, '\u202f$1'))}</span><span class="horaire">${m.source === 'crm' ? '<small>CRM</small>' : m.source === 'whatsapp' && m.out ? ic('phone') : ''}<time datetime="${e(m.at || '')}">${e(time)}</time></span></button>`
+        `<button type="button" class="bulle ${m.out ? 'moi' : ''} ${link ? 'liee' : ''}" data-msg="${i}" title="${e(when(m.at))}" aria-label="${e(sender + ' · ' + when(m.at) + ' · ' + (m.transcript || m.text))}">${d ? demoTile(d, t) : ''}${voice}<span class="contenu" dir="auto">${e((m.transcript || m.text).replace(/ ([!?;:])/g, '\u202f$1'))}</span><span class="horaire">${m.source === 'crm' ? '<small>CRM</small>' : m.source === 'inbox' ? '<small>Inbox</small>' : m.source === 'whatsapp' && m.out ? ic('phone') : ''}<time datetime="${e(m.at || '')}">${e(time)}</time></span></button>`
       )
     })
     .join('')
@@ -448,18 +455,128 @@ function fil(t, keep = false) {
   f.scrollTop = atBottom ? f.scrollHeight : start
 }
 
+// Session memory only. Never feed free text to a draft, a model or a different turn.
+function directError(value) {
+  if (value.length > 8192 || [...value].length > 4096) return '4 096 caractères maximum.'
+  if (/[\x00-\x09\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069\u200b\u200e\u200f\ufeff\ud800-\udfff]/u.test(value))
+    return 'Retire les caractères de contrôle du message.'
+  if (value.trim() && !/[^\p{C}\p{Z}\p{M}]/u.test(value)) return 'Le message est vide.'
+  return ''
+}
+function canSendDirect(t) {
+  const field = $('#message-direct'),
+    writing = typed.get(t?.pid)
+  return Boolean(
+    t &&
+      t === active &&
+      t.pid === selected &&
+      !edit &&
+      !dlg.open &&
+      !blocked(t) &&
+      !changing.has(t.pid) &&
+      t.canDirect &&
+      t.directKey &&
+      connected &&
+      online &&
+      navigator.onLine &&
+      t.version === byPid(t.pid)?.version &&
+      writing?.turn === t.directKey &&
+      field &&
+      !field.composing &&
+      $('#direct').dataset.turn === t.directKey &&
+      $('#numero-direct').textContent === t.contact.phone &&
+      $('#nom-direct').textContent === `À ${t.name}` &&
+      writing.text === field.value &&
+      field.value.trim() &&
+      !directError(field.value),
+  )
+}
+function directControls() {
+  const field = $('#message-direct')
+  if (!field || !active) return
+  const writing = field.value !== ''
+  $('#proposition').hidden = writing
+  $('#dest-direct').hidden = !writing
+  const warning = $('#erreur-direct'),
+    error = directError(field.value)
+  field.setAttribute('aria-invalid', String(Boolean(error)))
+  warning.textContent =
+    error ||
+    (writing && (!online || !connected || !navigator.onLine) ? 'Connexion à vérifier. Envoi désactivé.' : '')
+  warning.hidden = !warning.textContent
+  $('#envoyer-direct').disabled = !canSendDirect(active)
+  if ($('#envoyer')) $('#envoyer').disabled = !canSend(active)
+}
+function fitDirect() {
+  const field = $('#message-direct')
+  if (!field || !field.clientWidth) return
+  field.style.height = 'auto'
+  field.style.height = field.scrollHeight + 2 + 'px'
+  // Resetting the field height can temporarily clamp the thread scroll offset to zero.
+  if (atBottom) scroller.scrollTop = scroller.scrollHeight
+}
+function directComposer(t) {
+  const prior = typed.get(t.pid)
+  if (prior && prior.turn !== t.directKey) {
+    typed.delete(t.pid)
+    toast('Discussion modifiée. Le texte en cours a été retiré sans envoi.', 6500)
+  }
+  if ($('#direct')?.dataset.turn !== t.directKey || !t.canDirect) $('#direct')?.remove()
+  if (!t.canDirect || !/^[a-f0-9]{64}$/.test(t.directKey) || !t.contact.phone) {
+    $('#proposition').hidden = false
+    return
+  }
+  if (!$('#direct')) {
+    $('#reponse').append($('#champ-direct').content.cloneNode(true))
+    const field = $('#message-direct'),
+      button = $('#envoyer-direct')
+    $('#direct').dataset.turn = t.directKey
+    $('#nom-direct').textContent = `À ${t.name}`
+    $('#numero-direct').textContent = t.contact.phone
+    button.innerHTML = ic('send')
+    button.title = `Envoyer mon message à ${t.name} · ${t.contact.phone}`
+    button.setAttribute('aria-label', button.title)
+    field.value = typed.get(t.pid)?.text || ''
+    field.oninput = () => {
+      if (locked || !field.isConnected || active?.directKey !== t.directKey) return
+      if (field.value) typed.set(t.pid, { turn: t.directKey, text: field.value })
+      else typed.delete(t.pid)
+      directControls()
+      fitDirect()
+    }
+    field.addEventListener('compositionstart', () => {
+      field.composing = true
+      directControls()
+    })
+    field.addEventListener('compositionend', () => {
+      field.composing = false
+      field.oninput()
+    })
+    $('#effacer-direct').onclick = () => {
+      field.value = ''
+      field.oninput()
+      field.focus({ preventScroll: true })
+    }
+    fitDirect()
+  }
+  directControls()
+}
+
 const refreshButton = '<button id="verifier" class="textual">Actualiser</button>'
 const checkDraft = 'Brouillon à vérifier. ' + refreshButton
 function composer(t) {
   if (!t || active !== t || edit) return
   if (blocked(t)) {
-    const notice = pendingDrafts.has(t.pid)
-      ? checkDraft
-      : (recorded.has(t.version)
-          ? 'Envoi enregistré · fil à actualiser'
-          : 'Envoi à vérifier · ne pas renvoyer') +
-        ' ' +
-        refreshButton
+    const notice =
+      changing.has(t.pid) && held.has(t.version) && !recorded.has(t.version)
+        ? 'Envoi en cours…'
+        : pendingDrafts.has(t.pid)
+          ? checkDraft
+          : (recorded.has(t.version)
+              ? 'Envoi enregistré · fil à actualiser'
+              : 'Envoi à vérifier · ne pas renvoyer') +
+            ' ' +
+            refreshButton
     $('#reponse').innerHTML = `<div class="composer"><div class="resultat">${notice}</div></div>`
     return
   }
@@ -485,7 +602,9 @@ function composer(t) {
            : ''
  }</div>`
   }
-  $('#reponse').innerHTML = '<div class="composer">' + body + '</div>'
+  if (!$('#proposition')) $('#reponse').innerHTML = '<div id="proposition" class="composer"></div>'
+  $('#proposition').innerHTML = body
+  directComposer(t)
 }
 function paint(t, keep = false) {
   active = t
@@ -524,7 +643,7 @@ function editingValid() {
   }
 }
 function changeText(t, manual = false) {
-  if (!canDraft(t) || changing.has(t.pid)) return
+  if (!canDraft(t) || changing.has(t.pid) || typed.has(t.pid)) return
   const bottom = $('#reponse')
   edit = { t, manual }
   bottom.innerHTML = `<div class="composer reform"><div class="lib"><label for="consigne">${ic(manual ? 'pen' : 'stars')}${manual ? 'Écrire ma version' : 'Modifier avec l’IA'}</label><button class="textual" id="mode">${manual ? 'Avec l’IA' : 'Éditer le texte'}</button></div>
@@ -558,6 +677,7 @@ function changeText(t, manual = false) {
 }
 const messages = {
   send: 'Réponse acceptée par WhatsApp et enregistrée. Distribution non confirmée.',
+  direct: 'Message accepté par WhatsApp et enregistré. Distribution non confirmée.',
   rewrite: 'Nouvelle proposition. Rien n’a été envoyé.',
   edit: 'Brouillon enregistré. Aucun envoi.',
   archive: 'Discussion classée.',
@@ -622,8 +742,13 @@ async function act(t, action, extra = {}, owner = null) {
   }
   const draftAction = ['draft', 'rewrite', 'edit'].includes(action)
   if (draftAction && (t !== active || !canDraft(t))) return
-  const sending = action === 'send'
-  if (sending && (!canSend(t) || $('#draft')?.textContent !== t.draft)) return
+  const sending = action === 'send' || action === 'direct'
+  if (action === 'send' && (!canSend(t) || $('#draft')?.textContent !== t.draft)) return
+  if (
+    action === 'direct' &&
+    (!canSendDirect(t) || extra.turn !== t.directKey || extra.text !== $('#message-direct').value.trim())
+  )
+    return
   const editor = (action === 'edit' || action === 'rewrite') && edit?.t === t ? edit : null
   const buttons = ownsModal(owner) ? $$('#modal .dlgb button:enabled') : []
   const fields = ownsModal(owner) ? $$('#modal #note, #modal #due, #modal #meetingTime') : []
@@ -634,8 +759,11 @@ async function act(t, action, extra = {}, owner = null) {
   for (const field of fields) field.readOnly = true
   if (kind) kind.disabled = true
   for (const b of buttons) b.disabled = true
+  if (sending) {
+    held.add(t.version)
+    if (t.directKey) held.add(t.directKey)
+  }
   setBusy(t, true)
-  if (sending) held.add(t.version)
   let success = false,
     refreshed = false
   try {
@@ -644,11 +772,15 @@ async function act(t, action, extra = {}, owner = null) {
     if (
       !result ||
       result.pid !== t.pid ||
+      (action === 'direct' && result.turn !== extra.turn) ||
       (sending ? result.stage !== 'recorded' || result.accepted !== true : result.action !== action)
     )
       throw new Error('Résultat à vérifier.')
     success = true
-    if (sending) recorded.add(t.version)
+    if (sending) {
+      recorded.add(t.version)
+      if (typed.get(t.pid)?.turn === t.directKey) typed.delete(t.pid)
+    }
     if (ownsModal(owner)) dlg.close()
     if (editor && editor === edit) edit = null
     if (draftAction) pendingDraft(t, action === 'rewrite' || (action === 'edit' && extra.text === t.draft))
@@ -657,7 +789,7 @@ async function act(t, action, extra = {}, owner = null) {
     if (!refreshed || (draftAction && pendingDrafts.has(t.pid))) {
       toast(
         sending
-          ? messages.send + ' Fil non actualisé. Ne renvoie pas.'
+          ? messages[action] + ' Fil non actualisé. Ne renvoie pas.'
           : 'Relecture non confirmée. Actualise sans répéter l’action.',
         8500,
       )
@@ -670,12 +802,17 @@ async function act(t, action, extra = {}, owner = null) {
     if (editor && editor === edit && $('#rewrite'))
       $('#rewrite').textContent = edit.manual ? 'Enregistrer' : 'Reformuler'
     if (sending) {
-      if (error.code === 'stale' || error.code === 'invalid') held.delete(t.version)
+      if (error.code === 'stale' || error.code === 'invalid') {
+        held.delete(t.version)
+        held.delete(t.directKey)
+      } else if (typed.get(t.pid)?.turn === t.directKey) typed.delete(t.pid)
       const read = await sync({ force: true })
       const outcome =
         error.code === 'stale'
           ? 'Version remplacée. Rien n’a été envoyé par ce clic.'
-          : 'Envoi non confirmé. Vérifie le fil et ne renvoie pas.'
+          : error.code === 'invalid'
+            ? 'Message refusé. Vérifie le texte.'
+            : 'Envoi non confirmé. Vérifie le fil et ne renvoie pas.'
       toast(outcome + (read ? '' : ' Fil non actualisé.'), 8500)
     } else if (draftAction && (!error.status || error.status >= 500 || error.status === 408)) {
       await verifyDraft(t)
@@ -897,6 +1034,7 @@ async function sync({ force = false, focus = null, action = null, manual = false
       } else if (selected) {
         const now = byPid(selected)
         if (!now) {
+          typed.delete(selected)
           requestSeq++
           selected = null
           edit = null
@@ -905,6 +1043,7 @@ async function sync({ force = false, focus = null, action = null, manual = false
         } else if (force || now.change !== active?.change || now.version !== active?.version) {
           const incoming = !pendingDrafts.has(now.pid) && active?.lastIn !== now.lastIn
           if (active && now.version !== active.version && $('#envoyer')) $('#envoyer').disabled = true
+          directControls()
           if (!(await openChat(now.pid, false, true)) || n !== loadSeq) return false
           if (
             incoming &&
@@ -984,9 +1123,11 @@ function messageInfo(t, m) {
   const source =
     m.source === 'whatsapp'
       ? 'Horodatage individuel WhatsApp'
-      : m.source === 'pilot'
-        ? 'Confirmation d’envoi dans le CRM'
-        : 'Horodatage CRM · l’heure exacte sur le téléphone peut différer'
+      : m.source === 'inbox'
+        ? 'Heure d’envoi depuis l’Inbox · distribution et lecture non confirmées'
+        : m.source === 'pilot'
+          ? 'Confirmation d’envoi dans le CRM'
+          : 'Horodatage CRM · l’heure exacte sur le téléphone peut différer'
   const seq = modal(
     'Détail du message',
     `${prop(m.out ? 'Novaly' : t.name, when(m.at))}<p class="nd">${e(source)}</p><p class="paragraph">${e(m.text)}</p>
@@ -1259,6 +1400,10 @@ $('#chat').onclick = (event) => {
     fiche: () => profile(t),
     modifier: () => changeText(t),
     envoyer: () => act(t, 'send', { text: t.draft }),
+    'envoyer-direct': () => {
+      if (!event.isTrusted || event.detail > 1 || !canSendDirect(t)) return
+      act(t, 'direct', { turn: t.directKey, text: $('#message-direct').value.trim() })
+    },
     resume: () => summary(t),
     visited: () =>
       showDemo(
@@ -1273,6 +1418,7 @@ $('#chat').onclick = (event) => {
   }
   if (Object.hasOwn(actions, b.id)) actions[b.id]()
 }
+dlg.addEventListener('close', directControls)
 dlg.addEventListener('click', (ev) => {
   if (ev.target === dlg) {
     const r = dlg.getBoundingClientRect()
@@ -1300,6 +1446,7 @@ window.addEventListener('offline', () => {
 })
 window.addEventListener('online', refreshVisible)
 window.addEventListener('resize', () => {
+  fitDirect()
   if (active && atBottom) scroller.scrollTop = scroller.scrollHeight
 })
 const refreshTimer = window.setInterval(refreshVisible, 25000)
