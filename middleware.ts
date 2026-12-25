@@ -2,21 +2,6 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
 export function middleware(request: NextRequest) {
-  const inboxPath = request.nextUrl.pathname.startsWith('/novaly-inbox-7f3c9a') ||
-    request.nextUrl.pathname.startsWith('/api/novaly-inbox/')
-  if (inboxPath) {
-    const user = process.env.NOVALY_INBOX_USER
-    const password = process.env.NOVALY_INBOX_PASSWORD
-    const expected = user && password ? `Basic ${btoa(`${user}:${password}`)}` : ''
-    if (!expected || request.headers.get('authorization') !== expected) {
-      return new NextResponse('Authentification requise', {
-        status: 401,
-        headers: { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow', 'WWW-Authenticate': 'Basic realm="Novaly Inbox", charset="UTF-8"' },
-      })
-    }
-    // The inbox supplies its own restrictive CSP. No public-site analytics policies here.
-    return NextResponse.next()
-  }
   const response = NextResponse.next()
   
   // Autorise GTM + GA4 + Google Ads + Vercel Analytics
@@ -46,10 +31,11 @@ export const config = {
   matcher: [
     /*
      * Match all request paths except for the ones starting with:
+     * - api (API routes)
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
      */
-    '/((?!_next/static|_next/image|favicon.ico).*)',
+    '/((?!api|_next/static|_next/image|favicon.ico).*)',
   ],
 }
