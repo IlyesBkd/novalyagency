@@ -24,6 +24,10 @@ export function FooterSection() {
                 Votre site en 1 minute
               </Link>
               <span className="opacity-30">|</span>
+              <Link href="/referencement" className="hover:text-accent-lime transition-colors">
+                Référencement
+              </Link>
+              <span className="opacity-30">|</span>
               <Link href="/audit-gratuit" className="hover:text-accent-lime transition-colors">
                 Audit gratuit
               </Link>

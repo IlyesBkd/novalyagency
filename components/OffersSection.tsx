@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Section } from "./Section";
 import { SmartCta } from "./SmartCta";
 
@@ -142,6 +143,11 @@ export function OffersSection() {
             </div>
           </div>
         </div>
+
+        <p className="text-center text-text-secondary mt-8">
+          Besoin d&apos;aller plus loin sur Google ?{" "}
+          <Link href="/referencement" className="text-accent-lime underline">Voir nos packs référencement</Link>
+        </p>
       </div>
     </Section>
   );

@@ -114,7 +114,7 @@ export function WhatsIncluded() {
                 <span className="gradient-text">Vraiment.</span>
               </h2>
               <p className="text-lg text-text-secondary max-w-xl mx-auto">
-                Aucun supplément caché. Aucun module payant. Un tarif clair, une livraison rapide, un site professionnel.
+                Aucun supplément caché pour votre site. Un tarif clair, une livraison rapide. Le référencement mensuel reste une option.
               </p>
             </div>
 
