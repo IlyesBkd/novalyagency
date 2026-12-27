@@ -8,6 +8,9 @@ import { WhatsIncluded } from "@/components/WhatsIncluded";
 import { OffersSection } from "@/components/OffersSection";
 import { GuaranteeSection } from "@/components/GuaranteeSection";
 import { FooterSection } from "@/components/FooterSection";
+import { PacksReferencement } from "@/components/PacksReferencement";
+import { Section } from "@/components/Section";
+import Link from "next/link";
 import { SectionCta } from "@/components/SectionCta";
 import { getPortfolioImageNames } from "@/lib/portfolio";
 import { TrackedSection } from "@/components/TrackedSection";
@@ -116,6 +119,27 @@ export default function HomePage() {
       {/* S9 — Double garantie */}
       <TrackedSection sectionName="guarantee">
         <GuaranteeSection />
+      </TrackedSection>
+
+      {/* Packs de référencement, en option. Après la garantie, qui concerne le site. */}
+      <TrackedSection sectionName="packs-referencement">
+        <Section id="packs-referencement">
+          <div className="max-w-6xl mx-auto px-6">
+            <div className="text-center mb-10 md:mb-16 scroll-animate">
+              <p className="text-accent-lime text-sm uppercase tracking-[0.25em] mb-4 font-medium">En option</p>
+              <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold text-text-primary mb-4">
+                Être mieux trouvé <span className="text-accent-lime">sur Google</span>
+              </h2>
+              <p className="text-lg text-text-secondary max-w-xl mx-auto">
+                Les bases sont comprises dans votre site. Ces packs sont pour aller plus loin.
+              </p>
+            </div>
+            <PacksReferencement />
+            <p className="text-center mt-6">
+              <Link href="/referencement" className="text-accent-lime underline">Questions fréquentes sur les packs</Link>
+            </p>
+          </div>
+        </Section>
       </TrackedSection>
 
       {/* S10 — Prise de rendez-vous (Cal.com) */}

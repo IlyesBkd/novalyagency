@@ -146,7 +146,7 @@ export function OffersSection() {
 
         <p className="text-center text-text-secondary mt-8">
           Besoin d&apos;aller plus loin sur Google ?{" "}
-          <Link href="/referencement" className="text-accent-lime underline">Voir nos packs référencement</Link>
+          <Link href="#packs-referencement" className="text-accent-lime underline">Voir nos packs référencement</Link>
         </p>
       </div>
     </Section>
