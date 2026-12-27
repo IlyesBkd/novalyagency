@@ -10,13 +10,15 @@ export function FooterSection() {
               © 2026 Novaly Agency — Tous droits réservés ·{" "}
               <a href="mailto:support@novalyagency.com" className="hover:text-accent-lime transition-colors">support@novalyagency.com</a>
             </div>
-            <div className="flex items-center gap-4 text-sm text-text-secondary">
+            <div className="flex flex-wrap justify-center items-center gap-3 text-sm text-text-secondary">
               <Link
                 href="/mentions-legales"
                 className="hover:text-accent-lime transition-colors"
               >
                 Mentions légales
               </Link>
+              <span className="opacity-30">|</span>
+              <Link href="/cgv" className="hover:text-accent-lime transition-colors">CGV</Link>
               <span className="opacity-30">|</span>
               <Link href="/votre-site-en-1-minute" className="hover:text-accent-lime transition-colors">
                 Votre site en 1 minute

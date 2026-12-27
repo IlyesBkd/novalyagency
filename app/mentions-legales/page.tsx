@@ -29,18 +29,13 @@ export default function MentionsLegales() {
               Le site <strong className="text-white">novalyagency.com</strong> est édité par :<br />
               <strong className="text-white">Novaly Agency</strong><br />
               Statut : Micro-entreprise<br />
-              Adresse : [Adresse à compléter]<br />
-              E-mail : support@novalyagency.com<br />
-              Téléphone : [Numéro à compléter]<br />
-              SIRET : [Numéro SIRET à compléter]
+              <a className="text-accent-lime hover:underline" href="mailto:support@novalyagency.com">support@novalyagency.com</a> · <a className="text-accent-lime hover:underline" href="tel:+33764136623">07 64 13 66 23</a> · <a className="text-accent-lime hover:underline" href="https://wa.me/33764136623">WhatsApp</a>
             </p>
           </section>
-
           <section>
-            <h2 className="text-lg font-semibold text-white mb-3">2. Directeur de la publication</h2>
-            <p>
-              Le directeur de la publication est [Nom du responsable à compléter], en qualité de gérant.
-            </p>
+            <h2 className="text-lg font-semibold text-white mb-3">2. Documents utiles</h2>
+            <Link className="text-accent-lime hover:underline" href="/cgv">Conditions générales de vente</Link><br />
+            <Link className="text-accent-lime hover:underline" href="/politique-confidentialite">Politique de confidentialité</Link>
           </section>
 
           <section>
